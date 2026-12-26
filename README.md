@@ -1,3 +1,11 @@
+# Apex Mountain Climb 3D v2.0 (Android ARM64)
+
+### 📲 [TAP HERE TO DOWNLOAD ANDROID APK (v2.0.0 — 26 MB)](https://github.com/MUShakibbb/Apex-Mountain-Climb-3D/raw/main/releases/MountainClimbRacing3D-arm64-release.apk)
+
+Share this repository or direct download link with **Nasrullah**, **Mahir**, and **Sakib** — tap the link above on any Android smartphone to download and install **`MountainClimbRacing3D-arm64-release.apk`**, then tap **🌐 ONLINE MULTIPLAYER** in-game to race together using a 5-letter Room Code!
+
+---
+
 # Apex Mountain Climb 3D — Android Installation & Developer Guide
 
 A complete, standalone 3D off-road mountain climbing racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Physics Engine (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile (`mobile`)** renderer for **Android ARM64 (`arm64-v8a`)** smartphones.
