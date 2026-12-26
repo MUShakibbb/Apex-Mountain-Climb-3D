@@ -1,7 +1,12 @@
 extends Node3D
 
-# Main Menu v2: Large, readable mobile typography, Live 60+ FPS 3D God-Tier Car Showcase,
-# Solo Play, Online & Wi-Fi Multiplayer Lobby, Garage, 5 Water/Weather Scenarios, and 60-120 FPS Settings.
+# v3.0 Master Main Menu & 3D Showroom Showcase:
+# - Crisp Montserrat BlackItalic & ExtraBold Motorsport Typography (zero broken emojis!)
+# - 1-to-100 Progressive 3-Star Campaign Hub (10 Chapters × 10 Stages, 300 Total Stars)
+# - 10 Distinct Open-World Map Biomes + Dynamic 3D Weather Override
+# - WSS Cloud Online Multiplayer (Dhaka <-> Barisal 4G/Wi-Fi) + Local Hotspot
+# - 12-Car Exotic, Luxury & God-Tier Car Dealership (Sakib, Nasrullah, Mahir, Lambo, McLaren, Rolls, Porsche, BMW, Bugatti, G63)
+# - Turbo / Smart Auto-60FPS Performance Settings for all Android smartphones!
 
 var _turntable: Node3D
 var _preview_mount: Node3D
@@ -10,12 +15,20 @@ var _menu_cam: Camera3D
 var _coins_lbl: Label
 var _summary_lbl: Label
 var _fps_lbl: Label
+var _quick_camp_btn: Button
 
 var _home_panel: PanelContainer
+var _campaign_panel: PanelContainer
 var _multiplayer_panel: MultiplayerPanel
 var _garage_panel: GaragePanel
 var _levels_panel: PanelContainer
 var _settings_panel: PanelContainer
+
+var _campaign_stars_hdr_lbl: Label
+var _campaign_chapter_tabs: HBoxContainer
+var _campaign_stages_list: VBoxContainer
+var _active_campaign_chapter: int = 0
+
 var _levels_list_box: VBoxContainer
 var _weather_btn: Button
 
@@ -28,6 +41,10 @@ func _ready() -> void:
 
 	if AudioManager != null:
 		AudioManager.set_engine_running(false)
+
+	if GameState != null:
+		@warning_ignore("integer_division")
+		_active_campaign_chapter = clampi((GameState.selected_campaign_level - 1) / 10, 0, 9)
 
 	_build_3d_mountain_diorama()
 	_build_2d_interface()
@@ -48,7 +65,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if _turntable != null:
-		_turntable.rotate_y(delta * 0.45)
+		_turntable.rotate_y(delta * 0.48)
 	if _fps_lbl != null and GameState != null:
 		_fps_lbl.visible = bool(GameState.settings.get("show_fps", true))
 		if _fps_lbl.visible:
@@ -60,48 +77,45 @@ func _build_3d_mountain_diorama() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.10, 0.28, 0.60)
-	sky_mat.sky_horizon_color = Color(0.88, 0.58, 0.34)
-	sky_mat.ground_horizon_color = Color(0.24, 0.22, 0.20)
-	sky_mat.ground_bottom_color = Color(0.10, 0.10, 0.12)
+	sky_mat.sky_top_color = Color(0.08, 0.24, 0.56)
+	sky_mat.sky_horizon_color = Color(0.90, 0.56, 0.30)
+	sky_mat.ground_horizon_color = Color(0.22, 0.20, 0.19)
+	sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.12)
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.90
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.76, 0.58, 0.44)
-	env.fog_density = 0.0020
+	# Fast mobile ambient lighting (avoids expensive real-time sky radiance convolution on budget GPUs!)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.68, 0.72, 0.82)
+	env.ambient_light_energy = 0.95
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	world_env.environment = env
 	add_child(world_env)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.92, 0.80)
-	sun.light_energy = 1.35
-	sun.rotation_degrees = Vector3(-34.0, 38.0, 0.0)
-	sun.shadow_enabled = bool(GameState.settings.get("shadows_enabled", true)) if GameState != null else true
+	sun.light_color = Color(1.0, 0.93, 0.82)
+	sun.light_energy = 1.38
+	sun.rotation_degrees = Vector3(-35.0, 38.0, 0.0)
+	sun.shadow_enabled = bool(GameState.settings.get("shadows_enabled", false)) if GameState != null else false
 	add_child(sun)
 
 	_turntable = Node3D.new()
-	_turntable.position = Vector3(2.65, 0.0, 0.0)
+	_turntable.position = Vector3(3.25, 0.0, 0.0)
 	add_child(_turntable)
 
 	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color(0.18, 0.20, 0.24)
-	rock_mat.roughness = 0.82
+	rock_mat.albedo_color = Color(0.14, 0.16, 0.22)
+	rock_mat.metallic = 0.38
+	rock_mat.roughness = 0.45
 
 	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color(0.98, 0.68, 0.14)
+	rim_mat.albedo_color = Color(0.08, 0.78, 1.0)
 	rim_mat.emission_enabled = true
-	rim_mat.emission = Color(0.98, 0.60, 0.10)
-	rim_mat.emission_energy_multiplier = 0.9
+	rim_mat.emission = Color(0.06, 0.72, 1.0)
+	rim_mat.emission_energy_multiplier = 1.2
 
 	var base_cyl := CylinderMesh.new()
-	base_cyl.top_radius = 3.35
-	base_cyl.bottom_radius = 3.95
-	base_cyl.height = 0.54
-	base_cyl.radial_segments = 28
+	base_cyl.top_radius = 3.45; base_cyl.bottom_radius = 4.05; base_cyl.height = 0.54; base_cyl.radial_segments = 28
 	var pedestal := MeshInstance3D.new()
 	pedestal.mesh = base_cyl
 	pedestal.position.y = -0.27
@@ -109,13 +123,10 @@ func _build_3d_mountain_diorama() -> void:
 	_turntable.add_child(pedestal)
 
 	var ring_cyl := CylinderMesh.new()
-	ring_cyl.top_radius = 3.45
-	ring_cyl.bottom_radius = 3.48
-	ring_cyl.height = 0.08
-	ring_cyl.radial_segments = 28
+	ring_cyl.top_radius = 3.52; ring_cyl.bottom_radius = 3.56; ring_cyl.height = 0.08; ring_cyl.radial_segments = 28
 	var ring := MeshInstance3D.new()
 	ring.mesh = ring_cyl
-	ring.position.y = -0.06
+	ring.position.y = -0.05
 	ring.material_override = rim_mat
 	_turntable.add_child(ring)
 
@@ -123,10 +134,10 @@ func _build_3d_mountain_diorama() -> void:
 	_turntable.add_child(_preview_mount)
 
 	var mtn_mat := StandardMaterial3D.new()
-	mtn_mat.albedo_color = Color(0.22, 0.26, 0.34)
+	mtn_mat.albedo_color = Color(0.20, 0.25, 0.34)
 	mtn_mat.roughness = 0.92
 	var snow_mat := StandardMaterial3D.new()
-	snow_mat.albedo_color = Color(0.92, 0.95, 0.98)
+	snow_mat.albedo_color = Color(0.93, 0.96, 0.99)
 
 	var peak_positions := [Vector3(-28.0, -12.0, -58.0), Vector3(8.0, -10.0, -68.0), Vector3(42.0, -12.0, -54.0)]
 	var peak_heights := [38.0, 48.0, 41.0]
@@ -151,7 +162,7 @@ func _build_3d_mountain_diorama() -> void:
 
 	_menu_cam = Camera3D.new()
 	_menu_cam.fov = 48.0
-	_menu_cam.look_at_from_position(Vector3(0.65, 2.45, 8.75), Vector3(1.15, 0.88, 0.0), Vector3.UP)
+	_menu_cam.look_at_from_position(Vector3(0.55, 2.42, 9.35), Vector3(0.85, 0.82, 0.0), Vector3.UP)
 	add_child(_menu_cam)
 
 
@@ -161,19 +172,22 @@ func _spawn_preview_vehicle(vehicle_id: String) -> void:
 	for c in _preview_mount.get_children():
 		c.queue_free()
 
-	var upgs := {"engine": 0, "suspension": 0, "tires": 0}
+	var upgs := {"engine": 2, "suspension": 2, "tires": 2, "nitro": 2}
 	if GameState != null:
 		upgs = {
 			"engine": GameState.get_upgrade_level(vehicle_id, "engine"),
 			"suspension": GameState.get_upgrade_level(vehicle_id, "suspension"),
 			"tires": GameState.get_upgrade_level(vehicle_id, "tires"),
+			"nitro": GameState.get_upgrade_level(vehicle_id, "nitro"),
 		}
 	var spec := VehicleCatalog.get_configured_vehicle(vehicle_id, upgs)
-	var w_radius := float(spec.get("wheel_radius", 0.50))
+	var w_radius := float(spec.get("wheel_radius", 0.49))
 	var w_width := float(spec.get("wheel_width", 0.38))
 	var mount_y := float(spec.get("wheel_mount_y", -0.21))
-	var rest_len := float(spec.get("wheel_rest_length", 0.29)) * 0.72
+	var rest_len := float(spec.get("wheel_rest_length", 0.28)) * 0.72
 	var chassis_y := w_radius - (mount_y - rest_len)
+	var rim_col: Color = spec.get("rim_color", Color.GOLD)
+	var cal_col: Color = spec.get("caliper_color", Color(0.95, 0.2, 0.12))
 
 	var rig := Node3D.new()
 	rig.position = Vector3(0.0, chassis_y, 0.0)
@@ -183,8 +197,8 @@ func _spawn_preview_vehicle(vehicle_id: String) -> void:
 	var body_bundle := VehicleMeshFactory.build_vehicle_body(spec)
 	rig.add_child(body_bundle["root"])
 
-	var half_track := float(spec.get("track_width", 1.95)) * 0.5
-	var half_wb := float(spec.get("wheelbase", 2.88)) * 0.5
+	var half_track := float(spec.get("track_width", 1.98)) * 0.5
+	var half_wb := float(spec.get("wheelbase", 2.86)) * 0.5
 	var hub_y := mount_y - rest_len
 	var offsets := [
 		Vector3(half_track, hub_y, half_wb),
@@ -193,10 +207,10 @@ func _spawn_preview_vehicle(vehicle_id: String) -> void:
 		Vector3(-half_track, hub_y, -half_wb),
 	]
 	for i in range(4):
-		var wm := VehicleMeshFactory.build_wheel_mesh(w_radius, w_width, spec.get("rim_color", Color.GOLD), i % 2 == 0)
+		var wm := VehicleMeshFactory.build_wheel_mesh(w_radius, w_width, rim_col, i % 2 == 0, cal_col)
 		wm.position = offsets[i]
 		if i < 2:
-			wm.rotation.y = 0.25
+			wm.rotation.y = 0.24
 		rig.add_child(wm)
 
 		var strut := VehicleMeshFactory.build_suspension_strut(spec.get("accent_color", Color.ORANGE))
@@ -211,35 +225,35 @@ func _build_2d_interface() -> void:
 
 	var safe_margin := MarginContainer.new()
 	safe_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	safe_margin.add_theme_constant_override("margin_left", 24)
-	safe_margin.add_theme_constant_override("margin_right", 24)
-	safe_margin.add_theme_constant_override("margin_top", 16)
-	safe_margin.add_theme_constant_override("margin_bottom", 16)
+	safe_margin.add_theme_constant_override("margin_left", 22)
+	safe_margin.add_theme_constant_override("margin_right", 22)
+	safe_margin.add_theme_constant_override("margin_top", 14)
+	safe_margin.add_theme_constant_override("margin_bottom", 14)
 	layer.add_child(safe_margin)
 
 	var main_vbox := VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 12)
+	main_vbox.add_theme_constant_override("separation", 10)
 	safe_margin.add_child(main_vbox)
 
-	# Large Top Bar: Game Title + Equipped Car/Scenario + Live FPS + Coins
+	# Sleek Motorsport Header Bar
 	var top_bar := PanelContainer.new()
-	top_bar.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.18), 14, 2))
+	top_bar.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.22), 14, 2))
 	main_vbox.add_child(top_bar)
 
 	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 16)
+	top_row.add_theme_constant_override("separation", 14)
 	top_bar.add_child(top_row)
 
-	top_row.add_child(UIThemeHelper.make_label("▲ APEX MOUNTAIN 3D", 27, UIThemeHelper.COL_ACCENT))
+	top_row.add_child(UIThemeHelper.make_label("▲ APEX MOUNTAIN 3D", 25, UIThemeHelper.COL_ACCENT, HORIZONTAL_ALIGNMENT_LEFT, true))
 
-	_summary_lbl = UIThemeHelper.make_label("", 20, Color(0.90, 0.95, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	_summary_lbl = UIThemeHelper.make_label("", 17, Color(0.88, 0.95, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
 	_summary_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.add_child(_summary_lbl)
 
-	_fps_lbl = UIThemeHelper.make_label("60 FPS", 20, UIThemeHelper.COL_SUCCESS)
+	_fps_lbl = UIThemeHelper.make_label("60 FPS", 18, UIThemeHelper.COL_SUCCESS)
 	top_row.add_child(_fps_lbl)
 
-	_coins_lbl = UIThemeHelper.make_label("🪙 500", 24, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_coins_lbl = UIThemeHelper.make_label("CASH: INFINITE (∞)", 19, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	top_row.add_child(_coins_lbl)
 
 	var body_split := HBoxContainer.new()
@@ -247,11 +261,12 @@ func _build_2d_interface() -> void:
 	main_vbox.add_child(body_split)
 
 	var left_dock := Control.new()
-	left_dock.custom_minimum_size = Vector2(650, 0)
+	left_dock.custom_minimum_size = Vector2(615, 0)
 	left_dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body_split.add_child(left_dock)
 
 	_build_home_panel(left_dock)
+	_build_campaign_panel(left_dock)
 	_build_multiplayer_panel(left_dock)
 	_build_garage_panel(left_dock)
 	_build_levels_panel(left_dock)
@@ -260,32 +275,46 @@ func _build_2d_interface() -> void:
 
 func _build_home_panel(parent: Control) -> void:
 	_home_panel = PanelContainer.new()
-	_home_panel.custom_minimum_size = Vector2(515, 0)
+	_home_panel.custom_minimum_size = Vector2(535, 0)
 	_home_panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	_home_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_CARD, Color(1, 1, 1, 0.18), 16, 2))
+	_home_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_CARD, Color(1, 1, 1, 0.20), 16, 2))
 	parent.add_child(_home_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 11)
+	vbox.add_theme_constant_override("separation", 9)
 	_home_panel.add_child(vbox)
 
-	var play_btn := Button.new()
-	play_btn.text = "▶   SOLO PLAY"
-	UIThemeHelper.style_button(play_btn, UIThemeHelper.COL_ACCENT, Vector2(460, 68), 28)
-	play_btn.pressed.connect(func() -> void:
+	# 1. Instant Continue Campaign Race Button
+	_quick_camp_btn = Button.new()
+	_quick_camp_btn.text = "▶  RACE CAMPAIGN LEVEL 1"
+	UIThemeHelper.style_button(_quick_camp_btn, UIThemeHelper.COL_ACCENT, Vector2(475, 62), 24, true)
+	_quick_camp_btn.pressed.connect(func() -> void:
 		_click()
 		if MultiplayerManager != null:
 			MultiplayerManager.leave_room()
 		if GameState != null:
+			GameState.select_campaign_stage(GameState.selected_campaign_level)
 			GameState.is_test_drive = false
 		get_tree().change_scene_to_file("res://scenes/game_world.tscn")
 	)
-	vbox.add_child(play_btn)
+	vbox.add_child(_quick_camp_btn)
 
+	# 2. Full 1-to-100 3-Star Campaign Selector
+	var camp_hub_btn := Button.new()
+	camp_hub_btn.text = "★  100-LEVEL CAMPAIGN (1★ • 2★ • 3★)"
+	UIThemeHelper.style_button(camp_hub_btn, Color(0.76, 0.34, 0.10), Vector2(475, 54), 20)
+	camp_hub_btn.pressed.connect(func() -> void:
+		_click()
+		_rebuild_campaign_hub()
+		_show_section("campaign")
+	)
+	vbox.add_child(camp_hub_btn)
+
+	# 3. Online Cloud & Hotspot Multiplayer
 	var mp_btn := Button.new()
-	mp_btn.text = "🌐   ONLINE MULTIPLAYER"
-	UIThemeHelper.style_button(mp_btn, UIThemeHelper.COL_MULTIPLAYER, Vector2(460, 68), 26)
+	mp_btn.text = "⚡  ONLINE MULTIPLAYER (ANY CITY / 4G)"
+	UIThemeHelper.style_button(mp_btn, UIThemeHelper.COL_MULTIPLAYER, Vector2(475, 58), 21, true)
 	mp_btn.pressed.connect(func() -> void:
 		_click()
 		_multiplayer_panel.on_opened()
@@ -293,9 +322,10 @@ func _build_home_panel(parent: Control) -> void:
 	)
 	vbox.add_child(mp_btn)
 
+	# 4. 12-Car Luxury, Exotic & God-Tier Car Dealership
 	var garage_btn := Button.new()
-	garage_btn.text = "★   GARAGE (NASRULLAH • MAHIR • SAKIB)"
-	UIThemeHelper.style_button(garage_btn, Color(0.58, 0.38, 0.08), Vector2(460, 60), 21)
+	garage_btn.text = "★  CAR DEALERSHIP (12 EXOTIC & GOD CARS)"
+	UIThemeHelper.style_button(garage_btn, Color(0.54, 0.36, 0.08), Vector2(475, 54), 19)
 	garage_btn.pressed.connect(func() -> void:
 		_click()
 		_garage_panel.select_current_equipped()
@@ -303,9 +333,10 @@ func _build_home_panel(parent: Control) -> void:
 	)
 	vbox.add_child(garage_btn)
 
+	# 5. 10 Distinct Open-World Map Biomes & Weather
 	var lvl_btn := Button.new()
-	lvl_btn.text = "🗺   SCENARIOS & WEATHER"
-	UIThemeHelper.style_button(lvl_btn, Color(0.16, 0.52, 0.38), Vector2(460, 58), 23)
+	lvl_btn.text = "◆  10 WORLD MAPS & WEATHER"
+	UIThemeHelper.style_button(lvl_btn, Color(0.14, 0.52, 0.38), Vector2(475, 52), 20)
 	lvl_btn.pressed.connect(func() -> void:
 		_click()
 		_rebuild_level_cards()
@@ -313,14 +344,15 @@ func _build_home_panel(parent: Control) -> void:
 	)
 	vbox.add_child(lvl_btn)
 
+	# 6. Bottom Row: 60+ FPS Settings + Exit
 	var row_bottom := HBoxContainer.new()
 	row_bottom.add_theme_constant_override("separation", 10)
 	vbox.add_child(row_bottom)
 
 	var set_btn := Button.new()
-	set_btn.text = "⚙  SETTINGS"
+	set_btn.text = "60+ FPS & SETTINGS"
 	set_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UIThemeHelper.style_button(set_btn, Color(0.24, 0.29, 0.38), Vector2(220, 56), 22)
+	UIThemeHelper.style_button(set_btn, Color(0.22, 0.28, 0.38), Vector2(260, 50), 19)
 	set_btn.pressed.connect(func() -> void:
 		_click()
 		_show_section("settings")
@@ -328,13 +360,133 @@ func _build_home_panel(parent: Control) -> void:
 	row_bottom.add_child(set_btn)
 
 	var exit_btn := Button.new()
-	exit_btn.text = "✖  EXIT"
-	UIThemeHelper.style_button(exit_btn, Color(0.46, 0.16, 0.18), Vector2(150, 56), 22)
+	exit_btn.text = "EXIT"
+	UIThemeHelper.style_button(exit_btn, Color(0.48, 0.16, 0.18), Vector2(135, 50), 19)
 	exit_btn.pressed.connect(func() -> void:
 		_click()
 		get_tree().quit()
 	)
 	row_bottom.add_child(exit_btn)
+
+
+func _build_campaign_panel(parent: Control) -> void:
+	_campaign_panel = PanelContainer.new()
+	_campaign_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_campaign_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_CARD, UIThemeHelper.COL_ACCENT, 16, 2))
+	parent.add_child(_campaign_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	_campaign_panel.add_child(vbox)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	var t_lbl := UIThemeHelper.make_label("100-LEVEL CAMPAIGN", 22, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_LEFT, true)
+	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(t_lbl)
+
+	_campaign_stars_hdr_lbl = UIThemeHelper.make_label("★ 0 / 300 STARS", 18, Color.WHITE)
+	hdr.add_child(_campaign_stars_hdr_lbl)
+
+	var back_btn := Button.new()
+	back_btn.text = "BACK"
+	UIThemeHelper.style_button(back_btn, Color(0.24, 0.29, 0.38), Vector2(96, 44), 18)
+	back_btn.pressed.connect(func() -> void:
+		_click()
+		_show_section("home")
+	)
+	hdr.add_child(back_btn)
+	vbox.add_child(hdr)
+
+	# 10 Chapter Quick-Jump Tabs (Ch.1 Lv 1-10 .. Ch.10 Lv 91-100)
+	_campaign_chapter_tabs = HBoxContainer.new()
+	_campaign_chapter_tabs.add_theme_constant_override("separation", 4)
+	vbox.add_child(_campaign_chapter_tabs)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+
+	_campaign_stages_list = VBoxContainer.new()
+	_campaign_stages_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_campaign_stages_list.add_theme_constant_override("separation", 8)
+	scroll.add_child(_campaign_stages_list)
+
+
+func _rebuild_campaign_hub() -> void:
+	var total_stars := GameState.get_total_campaign_stars() if GameState != null else 0
+	var cleared := GameState.get_completed_campaign_count() if GameState != null else 0
+	_campaign_stars_hdr_lbl.text = "★ %d / 300  •  %d/100 CLEARED" % [total_stars, cleared]
+
+	for c in _campaign_chapter_tabs.get_children():
+		c.queue_free()
+	for ch in range(10):
+		var cb := Button.new()
+		cb.text = "%d-%d" % [ch * 10 + 1, (ch + 1) * 10]
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var active := (ch == _active_campaign_chapter)
+		UIThemeHelper.style_button(cb, UIThemeHelper.COL_ACCENT if active else Color(0.16, 0.22, 0.32), Vector2(54, 40), 13)
+		var cap_ch: int = ch
+		cb.pressed.connect(func() -> void:
+			_click()
+			_active_campaign_chapter = cap_ch
+			_rebuild_campaign_hub()
+		)
+		_campaign_chapter_tabs.add_child(cb)
+
+	for c in _campaign_stages_list.get_children():
+		c.queue_free()
+
+	var chap_banner := UIThemeHelper.make_label(LevelCatalog.get_chapter_title(_active_campaign_chapter).to_upper(), 18, UIThemeHelper.COL_NITRO)
+	_campaign_stages_list.add_child(chap_banner)
+
+	var start_lvl := _active_campaign_chapter * 10 + 1
+	for lvl in range(start_lvl, start_lvl + 10):
+		var spec := LevelCatalog.get_campaign_level(lvl)
+		var rec := GameState.get_campaign_record(lvl) if GameState != null else {}
+		var stars := int(rec.get("stars", 0))
+		var best_t := float(rec.get("best_time", 0.0))
+
+		var card := PanelContainer.new()
+		var is_cur := (GameState != null and GameState.selected_campaign_level == lvl)
+		var border_c := UIThemeHelper.COL_ACCENT_GOLD if is_cur else (UIThemeHelper.COL_SUCCESS if stars > 0 else Color(1, 1, 1, 0.16))
+		card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(Color(0.10, 0.14, 0.21, 0.95), border_c, 12, 2))
+		_campaign_stages_list.add_child(card)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+
+		var info_v := VBoxContainer.new()
+		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_v.add_theme_constant_override("separation", 2)
+		row.add_child(info_v)
+
+		var star_str := "★".repeat(stars) + "☆".repeat(3 - stars)
+		info_v.add_child(UIThemeHelper.make_label("%s   %s" % [String(spec["name"]), star_str], 18, Color.WHITE))
+		var sub_txt := String(spec["description"])
+		if best_t > 0.1:
+			sub_txt += "  •  Best: %.1fs" % best_t
+		var dlbl := UIThemeHelper.make_label(sub_txt, 14, UIThemeHelper.COL_MUTED)
+		dlbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info_v.add_child(dlbl)
+
+		var go_btn := Button.new()
+		go_btn.text = "PLAY ▶"
+		UIThemeHelper.style_button(go_btn, UIThemeHelper.COL_SUCCESS, Vector2(118, 54), 19, true)
+		var cap_lvl: int = lvl
+		go_btn.pressed.connect(func() -> void:
+			_click()
+			if MultiplayerManager != null:
+				MultiplayerManager.leave_room()
+			if GameState != null:
+				GameState.select_campaign_stage(cap_lvl)
+				GameState.is_test_drive = false
+				GameState.save_game()
+			get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+		)
+		row.add_child(go_btn)
 
 
 func _build_multiplayer_panel(parent: Control) -> void:
@@ -373,7 +525,7 @@ func _build_garage_panel(parent: Control) -> void:
 func _build_levels_panel(parent: Control) -> void:
 	_levels_panel = PanelContainer.new()
 	_levels_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_levels_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_CARD, Color(1, 1, 1, 0.18), 16, 2))
+	_levels_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_CARD, Color(1, 1, 1, 0.20), 16, 2))
 	parent.add_child(_levels_panel)
 
 	var vbox := VBoxContainer.new()
@@ -382,19 +534,19 @@ func _build_levels_panel(parent: Control) -> void:
 
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 8)
-	var t_lbl := UIThemeHelper.make_label("SCENARIOS & WEATHER", 23, UIThemeHelper.COL_ACCENT_GOLD)
+	var t_lbl := UIThemeHelper.make_label("10 WORLD MAPS & WEATHER", 21, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_LEFT, true)
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(t_lbl)
 
 	_weather_btn = Button.new()
-	UIThemeHelper.style_button(_weather_btn, UIThemeHelper.COL_INFO, Vector2(220, 48), 17)
+	UIThemeHelper.style_button(_weather_btn, UIThemeHelper.COL_INFO, Vector2(215, 44), 15)
 	_weather_btn.pressed.connect(_cycle_weather_override)
 	_update_weather_btn_label()
 	hdr.add_child(_weather_btn)
 
 	var back_btn := Button.new()
 	back_btn.text = "BACK"
-	UIThemeHelper.style_button(back_btn, Color(0.26, 0.30, 0.38), Vector2(104, 48), 20)
+	UIThemeHelper.style_button(back_btn, Color(0.24, 0.29, 0.38), Vector2(96, 44), 18)
 	back_btn.pressed.connect(func() -> void:
 		_click()
 		_show_section("home")
@@ -409,7 +561,7 @@ func _build_levels_panel(parent: Control) -> void:
 
 	_levels_list_box = VBoxContainer.new()
 	_levels_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_levels_list_box.add_theme_constant_override("separation", 10)
+	_levels_list_box.add_theme_constant_override("separation", 8)
 	scroll.add_child(_levels_list_box)
 
 
@@ -428,10 +580,10 @@ func _update_weather_btn_label() -> void:
 	if _weather_btn == null or GameState == null:
 		return
 	var names := {
-		"default": "WEATHER: SCENARIO AUTO",
+		"default": "WEATHER: MAP DEFAULT",
 		"clear": "WEATHER: CLEAR SUN",
 		"rain": "WEATHER: RAINSHOWER",
-		"storm": "WEATHER: THUNDERSTORM",
+		"storm": "WEATHER: MONSOON STORM",
 		"snow": "WEATHER: SNOW BLIZZARD",
 		"sunset": "WEATHER: GOLDEN SUNSET",
 	}
@@ -448,39 +600,38 @@ func _rebuild_level_cards() -> void:
 		var lv: Dictionary = levels[i]
 		var rec := GameState.get_level_record(i) if GameState != null else {}
 		var stars := int(rec.get("stars", 0))
-		var best_score := int(rec.get("best_score", 0))
 
 		var card := PanelContainer.new()
 		var border_col := UIThemeHelper.COL_ACCENT if (GameState != null and GameState.selected_level_index == i) else Color(1, 1, 1, 0.16)
-		card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(Color(0.11, 0.15, 0.21, 0.94), border_col, 13, 2))
+		card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(Color(0.10, 0.14, 0.21, 0.94), border_col, 12, 2))
 		_levels_list_box.add_child(card)
 
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
+		row.add_theme_constant_override("separation", 10)
 		card.add_child(row)
 
 		var info_v := VBoxContainer.new()
 		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info_v.add_theme_constant_override("separation", 3)
+		info_v.add_theme_constant_override("separation", 2)
 		row.add_child(info_v)
 
 		var star_str := "★".repeat(stars) + "☆".repeat(3 - stars)
-		info_v.add_child(UIThemeHelper.make_label("%s   %s" % [String(lv["name"]), star_str], 21, Color.WHITE))
-		info_v.add_child(UIThemeHelper.make_label("%s  •  +%d 🪙" % [String(lv["surface_summary"]), int(lv["completion_reward"])], 16, UIThemeHelper.COL_ACCENT_GOLD))
-		var desc := UIThemeHelper.make_label(String(lv["description"]), 15, UIThemeHelper.COL_MUTED)
+		info_v.add_child(UIThemeHelper.make_label("%s   %s" % [String(lv["name"]), star_str], 19, Color.WHITE))
+		info_v.add_child(UIThemeHelper.make_label(String(lv["subtitle"]), 15, UIThemeHelper.COL_ACCENT_GOLD))
+		var desc := UIThemeHelper.make_label(String(lv["description"]), 14, UIThemeHelper.COL_MUTED)
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		info_v.add_child(desc)
-		if best_score > 0:
-			info_v.add_child(UIThemeHelper.make_label("Best Score: %d" % best_score, 15, UIThemeHelper.COL_SUCCESS))
 
 		var go_btn := Button.new()
 		go_btn.text = "RACE ▶"
-		UIThemeHelper.style_button(go_btn, UIThemeHelper.COL_SUCCESS, Vector2(130, 64), 22)
+		UIThemeHelper.style_button(go_btn, UIThemeHelper.COL_SUCCESS, Vector2(122, 56), 20, true)
 		var captured_idx: int = i
 		go_btn.pressed.connect(func() -> void:
 			_click()
+			if MultiplayerManager != null:
+				MultiplayerManager.leave_room()
 			if GameState != null:
-				GameState.selected_level_index = captured_idx
+				GameState.select_biome_map(captured_idx)
 				GameState.is_test_drive = false
 				GameState.save_game()
 			get_tree().change_scene_to_file("res://scenes/game_world.tscn")
@@ -491,20 +642,20 @@ func _rebuild_level_cards() -> void:
 func _build_settings_panel(parent: Control) -> void:
 	_settings_panel = PanelContainer.new()
 	_settings_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_settings_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_CARD, Color(1, 1, 1, 0.18), 16, 2))
+	_settings_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_CARD, Color(1, 1, 1, 0.20), 16, 2))
 	parent.add_child(_settings_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12)
 	_settings_panel.add_child(vbox)
 
 	var hdr := HBoxContainer.new()
-	var t_lbl := UIThemeHelper.make_label("60+ FPS PERFORMANCE & SETTINGS", 23, UIThemeHelper.COL_ACCENT_GOLD)
+	var t_lbl := UIThemeHelper.make_label("60+ FPS PERFORMANCE & SETTINGS", 22, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_LEFT, true)
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(t_lbl)
 	var back_btn := Button.new()
 	back_btn.text = "DONE"
-	UIThemeHelper.style_button(back_btn, UIThemeHelper.COL_SUCCESS, Vector2(110, 50), 20)
+	UIThemeHelper.style_button(back_btn, UIThemeHelper.COL_SUCCESS, Vector2(106, 46), 19)
 	back_btn.pressed.connect(func() -> void:
 		_click()
 		_show_section("home")
@@ -512,17 +663,17 @@ func _build_settings_panel(parent: Control) -> void:
 	hdr.add_child(back_btn)
 	vbox.add_child(hdr)
 
-	# 1. Graphics / Render Scale Preset
+	# 1. Graphics / Smart Auto-60FPS Preset (including TURBO MAX FPS for budget/older phones!)
 	var q_row := HBoxContainer.new()
-	q_row.add_theme_constant_override("separation", 8)
-	var q_lbl := UIThemeHelper.make_label("3D Render Scale:", 20)
+	q_row.add_theme_constant_override("separation", 6)
+	var q_lbl := UIThemeHelper.make_label("FPS Mode:", 18)
 	q_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	q_row.add_child(q_lbl)
-	for q_pair in [["low", "MAX FPS"], ["medium", "60 FPS"], ["high", "ULTRA"]]:
+	for q_pair in [["turbo", "TURBO FPS"], ["auto", "AUTO 60FPS"], ["medium", "BALANCED"], ["high", "ULTRA"]]:
 		var qb := Button.new()
 		var cap_q: String = String(q_pair[0])
 		qb.text = String(q_pair[1])
-		UIThemeHelper.style_button(qb, Color(0.18, 0.44, 0.70), Vector2(116, 50), 18)
+		UIThemeHelper.style_button(qb, Color(0.16, 0.44, 0.72), Vector2(114, 46), 15)
 		qb.pressed.connect(func() -> void:
 			_click()
 			if GameState != null:
@@ -531,17 +682,17 @@ func _build_settings_panel(parent: Control) -> void:
 		q_row.add_child(qb)
 	vbox.add_child(q_row)
 
-	# 2. Target Refresh Rate (60 FPS vs 120 FPS Uncapped)
+	# 2. Target Refresh Rate
 	var fps_row := HBoxContainer.new()
 	fps_row.add_theme_constant_override("separation", 10)
-	var fps_lbl := UIThemeHelper.make_label("Max Refresh Rate:", 20)
+	var fps_lbl := UIThemeHelper.make_label("Max Refresh Rate:", 18)
 	fps_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fps_row.add_child(fps_lbl)
 	for fps_pair in [[60, "60 FPS"], [120, "120 FPS MAX"]]:
 		var fb := Button.new()
 		var cap_fps: int = int(fps_pair[0])
 		fb.text = String(fps_pair[1])
-		UIThemeHelper.style_button(fb, Color(0.16, 0.52, 0.40), Vector2(150, 50), 19)
+		UIThemeHelper.style_button(fb, Color(0.14, 0.52, 0.40), Vector2(148, 46), 17)
 		fb.pressed.connect(func() -> void:
 			_click()
 			if GameState != null:
@@ -555,15 +706,15 @@ func _build_settings_panel(parent: Control) -> void:
 	tog_row.add_theme_constant_override("separation", 10)
 	var sh_btn := Button.new()
 	sh_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sh_on := bool(GameState.settings.get("shadows_enabled", true)) if GameState != null else true
-	sh_btn.text = "SHADOWS: ON" if sh_on else "SHADOWS: OFF"
-	UIThemeHelper.style_button(sh_btn, Color(0.24, 0.34, 0.48), Vector2(180, 50), 19)
+	var sh_on := bool(GameState.settings.get("shadows_enabled", false)) if GameState != null else false
+	sh_btn.text = "3D SHADOWS: ON" if sh_on else "3D SHADOWS: FAST"
+	UIThemeHelper.style_button(sh_btn, Color(0.22, 0.32, 0.46), Vector2(180, 46), 17)
 	sh_btn.pressed.connect(func() -> void:
 		_click()
 		if GameState != null:
-			var next_v := not bool(GameState.settings.get("shadows_enabled", true))
+			var next_v := not bool(GameState.settings.get("shadows_enabled", false))
 			GameState.update_setting("shadows_enabled", next_v)
-			sh_btn.text = "SHADOWS: ON" if next_v else "SHADOWS: OFF"
+			sh_btn.text = "3D SHADOWS: ON" if next_v else "3D SHADOWS: FAST"
 	)
 	tog_row.add_child(sh_btn)
 
@@ -571,7 +722,7 @@ func _build_settings_panel(parent: Control) -> void:
 	meter_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var m_on := bool(GameState.settings.get("show_fps", true)) if GameState != null else true
 	meter_btn.text = "FPS METER: ON" if m_on else "FPS METER: OFF"
-	UIThemeHelper.style_button(meter_btn, Color(0.24, 0.34, 0.48), Vector2(180, 50), 19)
+	UIThemeHelper.style_button(meter_btn, Color(0.22, 0.32, 0.46), Vector2(180, 46), 17)
 	meter_btn.pressed.connect(func() -> void:
 		_click()
 		if GameState != null:
@@ -585,14 +736,12 @@ func _build_settings_panel(parent: Control) -> void:
 	# 4. Steering Sensitivity
 	var st_row := HBoxContainer.new()
 	st_row.add_theme_constant_override("separation", 12)
-	st_row.add_child(UIThemeHelper.make_label("Steering:", 20))
+	st_row.add_child(UIThemeHelper.make_label("Steering:", 18))
 	var st_slider := HSlider.new()
-	st_slider.min_value = 0.6
-	st_slider.max_value = 1.35
-	st_slider.step = 0.05
+	st_slider.min_value = 0.6; st_slider.max_value = 1.35; st_slider.step = 0.05
 	st_slider.value = float(GameState.settings.get("steering_sensitivity", 0.95)) if GameState != null else 0.95
 	st_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	st_slider.custom_minimum_size = Vector2(200, 44)
+	st_slider.custom_minimum_size = Vector2(200, 40)
 	st_slider.value_changed.connect(func(val: float) -> void:
 		if GameState != null:
 			GameState.update_setting("steering_sensitivity", val)
@@ -603,14 +752,12 @@ func _build_settings_panel(parent: Control) -> void:
 	# 5. Audio Volume
 	var vol_row := HBoxContainer.new()
 	vol_row.add_theme_constant_override("separation", 12)
-	vol_row.add_child(UIThemeHelper.make_label("Volume:", 20))
+	vol_row.add_child(UIThemeHelper.make_label("Volume:", 18))
 	var vol_slider := HSlider.new()
-	vol_slider.min_value = 0.0
-	vol_slider.max_value = 1.0
-	vol_slider.step = 0.05
-	vol_slider.value = float(GameState.settings.get("master_volume", 0.82)) if GameState != null else 0.82
+	vol_slider.min_value = 0.0; vol_slider.max_value = 1.0; vol_slider.step = 0.05
+	vol_slider.value = float(GameState.settings.get("master_volume", 0.84)) if GameState != null else 0.84
 	vol_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vol_slider.custom_minimum_size = Vector2(200, 44)
+	vol_slider.custom_minimum_size = Vector2(200, 40)
 	vol_slider.value_changed.connect(func(val: float) -> void:
 		if GameState != null:
 			GameState.update_setting("master_volume", val)
@@ -621,19 +768,23 @@ func _build_settings_panel(parent: Control) -> void:
 
 func _show_section(section: String) -> void:
 	_home_panel.visible = (section == "home")
+	_campaign_panel.visible = (section == "campaign")
 	_multiplayer_panel.visible = (section == "multiplayer")
 	_garage_panel.visible = (section == "garage")
 	_levels_panel.visible = (section == "levels")
 	_settings_panel.visible = (section == "settings")
+	_refresh_header()
 
 
 func _refresh_header() -> void:
 	if GameState == null:
 		return
-	_coins_lbl.text = "🪙 %d" % GameState.coins
+	_coins_lbl.text = GameState.get_coins_display_text()
 	var v_spec := VehicleCatalog.get_vehicle_by_id(GameState.selected_vehicle_id)
-	var lv_spec := LevelCatalog.get_level(GameState.selected_level_index)
-	_summary_lbl.text = "%s  •  %s" % [String(v_spec["name"]), String(lv_spec["name"])]
+	var total_stars := GameState.get_total_campaign_stars()
+	_summary_lbl.text = "%s  •  CAMPAIGN LV.%d (%d★)" % [String(v_spec["name"]).to_upper(), GameState.selected_campaign_level, total_stars]
+	if _quick_camp_btn != null:
+		_quick_camp_btn.text = "▶  PLAY CAMPAIGN LEVEL %d" % GameState.selected_campaign_level
 
 
 func _click() -> void:

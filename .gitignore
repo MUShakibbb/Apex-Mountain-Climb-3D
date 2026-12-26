@@ -1,7 +1,11 @@
+# Godot 4+ cache
 .godot/
-*.import
+
+# Local build outputs & private signing keystores
 builds/
 keystore/
+*.apk
+!releases/*.apk
 *.aab
 *.keystore
 *.jks

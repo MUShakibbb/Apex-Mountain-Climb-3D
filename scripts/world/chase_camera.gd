@@ -86,10 +86,12 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var cfg: Dictionary = PRESETS[preset_index]
-	fov = lerpf(fov, float(cfg["fov"]) + clampf(target_vehicle.speed_kmh * 0.08, 0.0, 7.0), 1.0 - exp(-5.0 * delta))
+	var nitro_fov_kick := 9.5 if target_vehicle.is_nitro_active else 0.0
+	fov = lerpf(fov, float(cfg["fov"]) + clampf(target_vehicle.speed_kmh * 0.08, 0.0, 7.5) + nitro_fov_kick, 1.0 - exp(-6.5 * delta))
 
-	# Subtle rumble during intense mud/rock wheelspin
-	if target_vehicle.max_wheel_slip > 0.45 and target_vehicle.grounded_wheel_count > 0:
+	if target_vehicle.is_nitro_active:
+		_trauma = maxf(_trauma, 0.16)
+	elif target_vehicle.max_wheel_slip > 0.45 and target_vehicle.grounded_wheel_count > 0:
 		_trauma = maxf(_trauma, target_vehicle.max_wheel_slip * 0.14)
 
 	_trauma = maxf(0.0, _trauma - delta * 1.65)

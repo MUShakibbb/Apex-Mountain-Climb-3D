@@ -1,58 +1,24 @@
-# Apex Mountain Climb 3D — Android Installation & Developer Guide
+# Apex Mountain Climb 3D — v3.0.0 Master Edition (Android ARM64)
 
-A complete, standalone 3D off-road mountain climbing racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Physics Engine (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile (`mobile`)** renderer for **Android ARM64 (`arm64-v8a`)** smartphones.
+A high-FPS 3D off-road & supercar mountain racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Vehicle Physics (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile** renderer.
 
-All physics, graphics, procedural multi-biome shaders, and real-time synthesized engine/SFX audio run **100% locally offline on your Android device** with zero cloud or server dependencies.
+## What's New in v3.0.0
+- **Montserrat Motorsport Typography**: Bundled `Montserrat-BlackItalic`, `ExtraBold`, `Bold`, and `SemiBold` fonts with crisp shadows, tracking, rounded glassmorphic speedometer cluster, and zero broken system emojis.
+- **Zero Start Rollback & Instant First-Press Launch**: Extended `-16m` flat launch paddock with rear rally barrier, automatic stationary **Hill-Hold Assist**, and uphill clutch hill-catch so vehicles never roll off the back and accelerate forward on the very first press.
+- **Real 3D Nitro / NOS Boost**: Dedicated **⚡ NITRO** touch pad + speedometer tank gauge, real 3D jet thrust + `+65%` engine torque surge, dynamic speed-warp FOV, turbine audio, and synced **3D Twin Electric-Blue Exhaust Flames**. Recharges passively and via airtime jumps, drifts, coins (`+18%`), and checkpoints (`+50%`).
+- **100% Cube-Free 3D Water & Wake Physics**: Crystal-clear flowing rivers with sub-surface shimmer, 4-corner Archimedes buoyancy, river current drift, expanding circular **3D Water Wake Ripple Rings**, and soft radial mist droplets (zero `BoxMesh` cubes).
+- **Smart Auto-60FPS Optimizer & Turbo Mode**: Batched 1-draw-call sculpted car meshes, 1-draw-call MultiMesh gold coins & forests, fast oval ground contact shadows, and a live **Auto-60FPS Adaptive Scaler** (+ **Turbo FPS** preset in Settings) so budget and high-end Android phones alike run smoothly.
+- **Dhaka ↔ Barisal Cross-City WSS Cloud Multiplayer**: Native TLS WebSocket (`wss://`) + WS + TCP multi-transport MQTT relay with cluster-pinned 5-letter Room Codes (`E....` / `H....`), retained room discovery, and automatic WhatsApp/Messenger app-switch reconnect, alongside offline Wi-Fi Hotspot LAN mode.
+- **12-Car Exotic, Luxury & God-Tier Dealership + Infinite Cash (`∞`)**:
+  - **Signature God-Tier**: `SAKIB` (Apex Titan X), `NASRULLAH` (Storm Commander), `MAHIR` (Phantom Evo)
+  - **Exotic & Luxury Lineup**: `Lamborghini Sterrato V10`, `McLaren 765LT Raid`, `Rolls-Royce Cullinan V12`, `Porsche 911 Dakar`, `BMW M4 Dakar XDrive`, `Bugatti Chiron Raid W16`, `Mercedes-AMG G63 4x4²`, `Wrangler Rubicon 392`, `Titan Raptor R 4x4`
+- **10 Distinct World Map Biomes + 100-Level 3-Star Campaign + 3D Suspension Bridges**:
+  - **Levels 1 to 100** across 10 World Chapters (`1★ / 2★ / 3★` ratings, `300 ★` total), each progressively longer and steeper with real **3D Suspension Bridges** spanning river gorges and waterfalls, clear obstacle-free central racing lanes, and highway cliff safety guardrails.
 
----
-
-## 1. Installing & Playing on Your Android Smartphone
-
-Two signed ARM64 (`arm64-v8a`) installable builds are provided:
-
-1. **`MountainClimbRacing3D-arm64-release.apk`** *(Recommended)* — Optimized, signed Release build for best frame rate and lowest battery usage.
-2. **`MountainClimbRacing3D-arm64-debug.apk`** — Signed Debug build with diagnostic logging enabled.
-
-### Step-by-Step Installation (Sideloading via Phone Browser or File Manager)
-1. Download **`MountainClimbRacing3D-arm64-release.apk`** to your Android phone (or transfer via USB cable / Google Drive / Nearby Share).
-2. Open your phone's **Files** / **Downloads** app and tap **`MountainClimbRacing3D-arm64-release.apk`**.
-3. If Android displays *"For your security, your phone currently isn't allowed to install unknown apps from this source"*:
-   - Tap **Settings** -> toggle **Allow from this source** ON -> go back and tap **Install**.
-4. If Google Play Protect shows *"Unrecognized app developer"* (expected for self-signed APKs not yet uploaded to Google Play):
-   - Tap **More details** -> **Install anyway**.
-5. Tap **Open**! Rotate your phone horizontally (**Landscape**).
-
-### Optional: Installing via `adb` from a Computer
-```bash
-adb install -r MountainClimbRacing3D-arm64-release.apk
-```
-
----
-
-## 2. Gameplay Controls & Tips
-
-- **Bottom-Left (`◀ LEFT` / `▶ RIGHT`)**: Speed-sensitive front-wheel steering. Supports full multi-touch and sliding your left thumb smoothly between Left and Right while holding pedals with your right thumb.
-- **Bottom-Right (`▲ ACCEL`)**: Progressive engine throttle. The load-sensing 5-speed transmission automatically holds lower gears on steep mountain inclines to maximize climbing torque.
-- **Bottom-Right (`▼ BRAKE / R`)**: Applies 4-wheel hydraulic disc brakes while moving forward; holding once stopped engages **Reverse (`R`)** with white reverse lamps.
-- **Bottom-Right (`((P)) H-BRAKE`)**: Rear-wheel handbrake for holding stationary on steep 30° slopes or pivoting tight mountain switchbacks.
-- **Top-Right (`🎥 CAM`)**: Cycles between *Close Chase*, *Standard Chase*, *Mountain Panorama*, and *Hood Trail Cam* (fine zoom adjustment is also available in the Pause menu).
-- **Top-Right (`↺ RESET`)**: Instant upright recovery to your last cleared mountain checkpoint if you overturn or get wedged in boulders.
-- **Settings Menu**: Switch between **Low / Medium / High** graphics presets, **30 FPS / 60 FPS** target frame rate, dynamic sun shadows, steering sensitivity, and audio volume.
-
----
-
-## 3. Rebuilding From Source
-
-### Requirements
-- **Godot Engine 4.8-stable** (Standard GDScript edition) + **4.8 Export Templates**
-- **Android SDK** (`platform-tools`, `platforms;android-36`, `build-tools;36.1.0`)
-- **OpenJDK 21** (or OpenJDK 17+)
-
-### One-Command CLI Build
-```bash
-chmod +x tools/build_android.sh
-GODOT_BIN=/path/to/godot ANDROID_SDK_ROOT=/path/to/android-sdk JAVA_HOME=/path/to/jdk ./tools/build_android.sh
-```
-
-### Automated GitHub Actions Build
-Push the unzipped repository to GitHub — `.github/workflows/build-android-apk.yml` automatically runs the headless 3D physics QA suite and publishes signed `arm64-v8a` Debug and Release APKs as downloadable workflow artifacts.
+## 1-Tap Smartphone Installation
+1. Download **`MountainClimbRacing3D-arm64-release.apk`** directly on your Android smartphone:
+   - Direct APK Link: `https://github.com/MUShakibbb/Apex-Mountain-Climb-3D/raw/main/releases/MountainClimbRacing3D-arm64-release.apk`
+2. Tap the downloaded `.apk` file in your browser or **Files / Downloads** app (if updating from v2.0.0, tap **Update** — it uses the same release signature so your save upgrades seamlessly).
+3. Launch **Apex Mountain Climb 3D** in landscape mode!
+   - *Tip for older phones*: Open **60+ FPS & SETTINGS** and tap **`TURBO FPS`** or **`AUTO 60FPS`** for maximum smoothness.
+   - *Tip for Dhaka ↔ Barisal Online Multiplayer*: Open **ONLINE MULTIPLAYER**, tap **CREATE CLOUD ROOM**, tap **COPY CODE**, send the 5-letter code (e.g. `E7K9M`) to your friends on WhatsApp/Messenger, and return to the game — both phones automatically link to the same WSS Cloud cluster!

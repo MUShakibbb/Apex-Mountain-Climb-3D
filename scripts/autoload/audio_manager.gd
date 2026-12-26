@@ -1,8 +1,7 @@
 extends Node
 
-# Procedural real-time audio synthesizer for off-road engine RPM, tire slip/mud,
-# and synthesized PCM sound effects (gear shifts, suspension impacts, coins, checkpoints, UI).
-# Zero external audio file dependencies — fast, memory-efficient, and 100% Android compatible.
+# Procedural real-time audio synthesizer for V8/V10/V12 engine RPM, Nitrous jet turbine boost,
+# tire slip, and synthesized PCM sound effects (zero external audio file dependencies!).
 
 const MIX_RATE := 22050.0
 
@@ -11,18 +10,20 @@ var _engine_playback: AudioStreamGeneratorPlayback
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _sfx_streams: Dictionary = {}
 
-# Engine synthesis state
 var _engine_active: bool = false
-var _target_rpm: float = 900.0
-var _current_rpm: float = 900.0
+var _target_rpm: float = 950.0
+var _current_rpm: float = 950.0
 var _target_throttle: float = 0.0
 var _current_throttle: float = 0.0
 var _target_slip: float = 0.0
 var _current_slip: float = 0.0
 var _in_mud: bool = false
+var _nitro_active: bool = false
+var _current_nitro: float = 0.0
 var _phase_fund: float = 0.0
 var _phase_sub: float = 0.0
 var _phase_harm: float = 0.0
+var _phase_turbine: float = 0.0
 var _noise_seed: int = 1234567
 
 
@@ -36,8 +37,6 @@ func _ready() -> void:
 
 
 func _setup_players() -> void:
-	# Skip live AudioStreamGenerator buffer filling in headless dummy-audio test runs if needed,
-	# though Godot's Dummy audio driver handles AudioStreamPlayer safely.
 	_engine_player = AudioStreamPlayer.new()
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = MIX_RATE
@@ -56,7 +55,7 @@ func _apply_volume() -> void:
 	if GameState == null:
 		return
 	var muted: bool = bool(GameState.settings.get("mute_audio", false))
-	var vol: float = clampf(float(GameState.settings.get("master_volume", 0.8)), 0.0, 1.0)
+	var vol: float = clampf(float(GameState.settings.get("master_volume", 0.84)), 0.0, 1.0)
 	var bus_idx := AudioServer.get_bus_index("Master")
 	if bus_idx >= 0:
 		AudioServer.set_bus_mute(bus_idx, muted or vol <= 0.001)
@@ -78,11 +77,12 @@ func set_engine_running(active: bool) -> void:
 		_engine_playback = null
 
 
-func update_vehicle_audio(rpm: float, throttle: float, slip_intensity: float, in_mud: bool) -> void:
-	_target_rpm = clampf(rpm, 650.0, 7000.0)
+func update_vehicle_audio(rpm: float, throttle: float, slip_intensity: float, in_mud: bool, nitro_on: bool = false) -> void:
+	_target_rpm = clampf(rpm, 650.0, 8800.0)
 	_target_throttle = clampf(throttle, 0.0, 1.0)
 	_target_slip = clampf(slip_intensity, 0.0, 1.0)
 	_in_mud = in_mud
+	_nitro_active = nitro_on
 
 
 func _process(delta: float) -> void:
@@ -96,30 +96,35 @@ func _process(delta: float) -> void:
 	_current_rpm = lerpf(_current_rpm, _target_rpm, minf(1.0, delta * 14.0))
 	_current_throttle = lerpf(_current_throttle, _target_throttle, minf(1.0, delta * 12.0))
 	_current_slip = lerpf(_current_slip, _target_slip, minf(1.0, delta * 10.0))
+	_current_nitro = lerpf(_current_nitro, 1.0 if _nitro_active else 0.0, minf(1.0, delta * 12.0))
 
 	var frames_avail := _engine_playback.get_frames_available()
 	if frames_avail <= 0:
 		return
 	frames_avail = mini(frames_avail, 1024)
 
-	# 4-stroke V6/V8 firing frequency: (RPM / 60) * 3.0 Hz
-	var firing_hz := (_current_rpm / 60.0) * 2.8
+	var firing_hz := (_current_rpm / 60.0) * 2.85
 	var inc_fund := TAU * firing_hz / MIX_RATE
 	var inc_sub := inc_fund * 0.5
 	var inc_harm := inc_fund * 2.0
-	var load_gain := 0.16 + 0.14 * _current_throttle
-	var slip_gain := _current_slip * 0.11
+	var inc_turb := TAU * (780.0 + _current_rpm * 0.16) / MIX_RATE
+	var load_gain := 0.16 + 0.14 * _current_throttle + 0.08 * _current_nitro
+	var slip_gain := _current_slip * 0.10
 
 	for i in range(frames_avail):
 		_phase_fund = fmod(_phase_fund + inc_fund, TAU)
 		_phase_sub = fmod(_phase_sub + inc_sub, TAU)
 		_phase_harm = fmod(_phase_harm + inc_harm, TAU)
+		_phase_turbine = fmod(_phase_turbine + inc_turb, TAU)
 
-		# Rich asymmetric pulse + harmonics for realistic off-road combustion note
 		var raw := sin(_phase_fund) * 0.55 + sin(_phase_sub) * 0.30 + sin(_phase_harm) * (0.20 + 0.22 * _current_throttle)
 		var shaped := tanh(raw * (1.3 + 1.4 * _current_throttle)) * load_gain
 
-		# Add tire gravel/mud slip hiss/squelch when wheels spin
+		if _current_nitro > 0.02:
+			_noise_seed = (_noise_seed * 1103515245 + 12345) & 0x7fffffff
+			var jet_n := (float(_noise_seed % 65536) / 32768.0) - 1.0
+			shaped += (sin(_phase_turbine) * 0.055 + jet_n * 0.095) * _current_nitro
+
 		if slip_gain > 0.004:
 			_noise_seed = (_noise_seed * 1103515245 + 12345) & 0x7fffffff
 			var wn := (float(_noise_seed % 65536) / 32768.0) - 1.0
@@ -141,7 +146,6 @@ func play_sfx(name: String, pitch_scale: float = 1.0, volume_db: float = -4.0) -
 			p.volume_db = volume_db
 			p.play()
 			return
-	# Steal oldest channel if all busy
 	if _sfx_players.size() > 0:
 		var p0 := _sfx_players[0]
 		p0.stream = _sfx_streams[name]
@@ -151,17 +155,18 @@ func play_sfx(name: String, pitch_scale: float = 1.0, volume_db: float = -4.0) -
 
 
 func _build_sfx_bank() -> void:
-	_sfx_streams["click"] = _make_tone_wav(0.055, 680.0, 420.0, 0.35, 0.05)
+	_sfx_streams["click"] = _make_tone_wav(0.055, 720.0, 460.0, 0.34, 0.04)
 	_sfx_streams["coin"] = _make_dual_chime_wav(0.22, 987.77, 1318.51, 0.40)
 	_sfx_streams["checkpoint"] = _make_arpeggio_wav(0.42, [523.25, 659.25, 783.99, 1046.5], 0.42)
 	_sfx_streams["victory"] = _make_arpeggio_wav(0.85, [523.25, 659.25, 783.99, 1046.5, 1318.51], 0.48)
-	_sfx_streams["shift"] = _make_tone_wav(0.08, 175.0, 95.0, 0.28, 0.35)
+	_sfx_streams["shift"] = _make_tone_wav(0.075, 185.0, 95.0, 0.28, 0.35)
 	_sfx_streams["impact"] = _make_tone_wav(0.20, 135.0, 42.0, 0.52, 0.55)
 	_sfx_streams["recover"] = _make_dual_chime_wav(0.26, 440.0, 660.0, 0.34)
 	_sfx_streams["splash"] = _make_tone_wav(0.38, 340.0, 110.0, 0.46, 0.88)
 	_sfx_streams["thunder"] = _make_tone_wav(0.75, 92.0, 28.0, 0.55, 0.82)
 	_sfx_streams["countdown"] = _make_tone_wav(0.14, 587.33, 587.33, 0.38, 0.02)
 	_sfx_streams["go"] = _make_dual_chime_wav(0.32, 783.99, 1174.66, 0.45)
+	_sfx_streams["nitro"] = _make_tone_wav(0.36, 420.0, 1280.0, 0.48, 0.62)
 
 
 func _make_tone_wav(duration: float, freq_start: float, freq_end: float, amp: float, noise_mix: float) -> AudioStreamWAV:
@@ -172,7 +177,7 @@ func _make_tone_wav(duration: float, freq_start: float, freq_end: float, amp: fl
 	var rng_state: int = 98765
 	for i in range(count):
 		var t := float(i) / float(maxi(1, count - 1))
-		var env := pow(1.0 - t, 1.8)
+		var env := pow(1.0 - t, 1.6)
 		var freq := lerpf(freq_start, freq_end, t)
 		phase += TAU * freq / MIX_RATE
 		rng_state = (rng_state * 1103515245 + 12345) & 0x7fffffff

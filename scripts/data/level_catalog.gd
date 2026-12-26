@@ -1,376 +1,500 @@
 class_name LevelCatalog
 extends RefCounted
 
-# Five upgraded, widened, multiplayer-ready 3D mountain scenarios with real 3D river/lake
-# water crossings, cascading waterfalls, mud banks, boulder lines, and live 3D weather presets.
+# v3.0 Master World & 100-Level Progressive Campaign Generator:
+# - 10 Distinct Open-Biome Map Types (stage_id 0..9)
+# - 100 Progressive 3-Star Campaign Levels (Levels 1..100 => stage_id 100..199), organized across
+#   10 World Chapters × 10 Stages, each smoothly & deterministically harder than the one before!
+# - Every single stage features a flat launch paddock, clear obstacle-free racing lanes,
+#   real 3D Suspension/Arch Bridges over river gorges, crystal 3D river fords, and dynamic weather.
 
-static func get_all_levels() -> Array[Dictionary]:
-	return [
-		_level_1_emerald_river_valley(),
-		_level_2_thunder_granite_gorge(),
-		_level_3_sunset_waterfall_ridge(),
-		_level_4_monsoon_storm_hollow(),
-		_level_5_blizzard_summit_expedition(),
-	]
-
-
-static func get_level(index: int) -> Dictionary:
-	var all := get_all_levels()
-	var idx := clampi(index, 0, all.size() - 1)
-	return all[idx].duplicate(true)
-
-
-static func _level_1_emerald_river_valley() -> Dictionary:
-	return {
-		"index": 0,
-		"id": "emerald_river",
-		"name": "1. Emerald River Valley",
-		"subtitle": "Clear Alpine Sun • Crystal River Crossings",
-		"description": "Wide 4-lane alpine gravel highway winding through emerald pine valleys with two sparkling mountain river fords.",
-		"difficulty": "Beginner",
-		"difficulty_stars": 1,
+const BIOMES := [
+	{
+		"biome_id": "emerald_valley",
+		"title": "Emerald River Valley",
+		"chapter_name": "Chapter 1 • Emerald Valley",
+		"subtitle": "Alpine Sun • Suspension Bridges & Crystal Rivers",
 		"weather": "clear",
-		"surface_summary": "Wide Gravel Road • 2 Crystal River Crossings",
-		"par_time_sec": 75.0,
-		"completion_reward": 280,
-		"seed": 111,
-		"base_road_width": 16.4,
-		"min_road_width": 13.6,
-		"road_roughness": 0.08,
-		"cliff_intensity": 0.28,
-		"tree_density": 0.95,
-		"coin_clusters": 12,
-		"checkpoint_fractions": [0.26, 0.54, 0.80],
-		"waypoints": [
-			Vector3(0.0, 0.0, 0.0),
-			Vector3(0.0, 0.4, 34.0),
-			Vector3(16.0, 5.5, 92.0),
-			Vector3(34.0, 2.8, 154.0),   # Dip into Crystal River Ford 1
-			Vector3(20.0, 14.0, 218.0),
-			Vector3(-16.0, 26.0, 282.0),
-			Vector3(-32.0, 22.5, 346.0), # Dip into Alpine Stream 2
-			Vector3(-12.0, 38.0, 412.0),
-			Vector3(18.0, 54.0, 476.0),
-			Vector3(24.0, 66.0, 538.0),
-			Vector3(12.0, 72.0, 588.0),
-		],
-		# 3D Carved River / Lake Crossings: [start_t, end_t, max_depth_m, flow_speed_mps, flow_side (-1 or +1), waterfall (bool)]
-		"water_zones": [
-			{"start": 0.22, "end": 0.31, "depth": 0.48, "flow_speed": 1.6, "flow_side": 1.0, "waterfall": false},
-			{"start": 0.54, "end": 0.63, "depth": 0.54, "flow_speed": 2.0, "flow_side": -1.0, "waterfall": true},
-		],
-		"mud_zones": [
-			{"start": 0.63, "end": 0.68, "grip_mult": 0.72, "drag": 1.2},
-		],
-		"narrow_zones": [
-			{"start": 0.72, "end": 0.84, "width_mult": 0.86, "camber_deg": 1.8, "cliff_side": 1},
-		],
-		"rock_zones": [
-			{"start": 0.40, "end": 0.50, "count": 5, "scale": 0.65},
-			{"start": 0.76, "end": 0.88, "count": 5, "scale": 0.68},
-		],
-		"environment": {
-			"sky_top": Color(0.14, 0.44, 0.82),
-			"sky_horizon": Color(0.66, 0.84, 0.96),
-			"ground_horizon": Color(0.30, 0.38, 0.34),
-			"sun_color": Color(1.0, 0.96, 0.88),
-			"sun_energy": 1.30,
+		"tree_style": "pine",
+		"bridge_color": Color(0.76, 0.46, 0.18),
+		"env": {
+			"sky_top": Color(0.12, 0.44, 0.84),
+			"sky_horizon": Color(0.66, 0.85, 0.97),
+			"ground_horizon": Color(0.28, 0.38, 0.32),
+			"sun_color": Color(1.0, 0.97, 0.90),
+			"sun_energy": 1.32,
 			"sun_pitch_deg": -46.0,
 			"sun_yaw_deg": 35.0,
-			"fog_color": Color(0.66, 0.80, 0.92),
-			"fog_density": 0.0012,
-			"snow_height": 125.0,
-			"grass_tint": Color(0.20, 0.46, 0.18),
-			"rock_tint": Color(0.44, 0.42, 0.39),
-			"road_tint": Color(0.50, 0.40, 0.29),
-			"water_shallow": Color(0.10, 0.62, 0.72),
-			"water_deep": Color(0.04, 0.28, 0.48),
+			"fog_color": Color(0.66, 0.82, 0.94),
+			"fog_density": 0.0010,
+			"snow_height": 195.0,
+			"grass_tint": Color(0.18, 0.48, 0.18),
+			"rock_tint": Color(0.44, 0.43, 0.40),
+			"road_tint": Color(0.44, 0.38, 0.31),
+			"water_shallow": Color(0.10, 0.68, 0.78),
+			"water_deep": Color(0.03, 0.28, 0.50),
 		}
-	}
-
-
-static func _level_2_thunder_granite_gorge() -> Dictionary:
-	return {
-		"index": 1,
-		"id": "granite_gorge",
-		"name": "2. Thunder Granite Gorge",
-		"subtitle": "Mountain Rainshowers • Canyon Rapids",
-		"description": "Rain-slicked granite canyon highway featuring fast-flowing gorge rapids, wet boulder crawls, and wide overtaking lanes.",
-		"difficulty": "Moderate",
-		"difficulty_stars": 2,
-		"weather": "rain",
-		"surface_summary": "Live Rain • Rushing Canyon Rapids • Wet Granite",
-		"par_time_sec": 88.0,
-		"completion_reward": 380,
-		"seed": 222,
-		"base_road_width": 15.4,
-		"min_road_width": 12.6,
-		"road_roughness": 0.15,
-		"cliff_intensity": 0.48,
-		"tree_density": 0.70,
-		"coin_clusters": 14,
-		"checkpoint_fractions": [0.23, 0.48, 0.72, 0.88],
-		"waypoints": [
-			Vector3(0.0, 0.0, 0.0),
-			Vector3(0.0, 1.0, 34.0),
-			Vector3(-22.0, 11.0, 96.0),
-			Vector3(-42.0, 8.5, 162.0),  # Gorge Rapids 1
-			Vector3(-18.0, 26.0, 228.0),
-			Vector3(20.0, 42.0, 294.0),
-			Vector3(42.0, 39.0, 360.0),  # Gorge Rapids 2
-			Vector3(20.0, 62.0, 428.0),
-			Vector3(-16.0, 84.0, 496.0),
-			Vector3(-26.0, 102.0, 562.0),
-			Vector3(-8.0, 114.0, 622.0),
-		],
-		"water_zones": [
-			{"start": 0.21, "end": 0.30, "depth": 0.58, "flow_speed": 2.4, "flow_side": -1.0, "waterfall": true},
-			{"start": 0.53, "end": 0.62, "depth": 0.64, "flow_speed": 2.7, "flow_side": 1.0, "waterfall": false},
-		],
-		"mud_zones": [
-			{"start": 0.30, "end": 0.36, "grip_mult": 0.68, "drag": 1.4},
-		],
-		"narrow_zones": [
-			{"start": 0.66, "end": 0.80, "width_mult": 0.85, "camber_deg": -2.2, "cliff_side": -1},
-		],
-		"rock_zones": [
-			{"start": 0.12, "end": 0.20, "count": 6, "scale": 0.76},
-			{"start": 0.40, "end": 0.51, "count": 8, "scale": 0.82},
-			{"start": 0.72, "end": 0.88, "count": 8, "scale": 0.85},
-		],
-		"environment": {
-			"sky_top": Color(0.18, 0.26, 0.38),
-			"sky_horizon": Color(0.48, 0.56, 0.64),
-			"ground_horizon": Color(0.26, 0.30, 0.32),
-			"sun_color": Color(0.86, 0.90, 0.96),
-			"sun_energy": 1.05,
+	},
+	{
+		"biome_id": "desert_oasis",
+		"title": "Red-Rock Desert Oasis",
+		"chapter_name": "Chapter 2 • Red-Rock Oasis",
+		"subtitle": "Sandstone Mesas • Canyon Bridges & Oasis Lakes",
+		"weather": "clear",
+		"tree_style": "palm",
+		"bridge_color": Color(0.84, 0.34, 0.16),
+		"env": {
+			"sky_top": Color(0.10, 0.38, 0.82),
+			"sky_horizon": Color(0.92, 0.76, 0.54),
+			"ground_horizon": Color(0.54, 0.34, 0.22),
+			"sun_color": Color(1.0, 0.92, 0.76),
+			"sun_energy": 1.40,
 			"sun_pitch_deg": -50.0,
-			"sun_yaw_deg": -28.0,
-			"fog_color": Color(0.48, 0.55, 0.62),
-			"fog_density": 0.0024,
-			"snow_height": 150.0,
-			"grass_tint": Color(0.26, 0.38, 0.20),
-			"rock_tint": Color(0.45, 0.44, 0.42),
-			"road_tint": Color(0.46, 0.40, 0.34),
-			"water_shallow": Color(0.14, 0.50, 0.58),
-			"water_deep": Color(0.06, 0.22, 0.34),
+			"sun_yaw_deg": -32.0,
+			"fog_color": Color(0.88, 0.72, 0.52),
+			"fog_density": 0.0011,
+			"snow_height": 420.0,
+			"grass_tint": Color(0.56, 0.48, 0.22),
+			"rock_tint": Color(0.72, 0.36, 0.20),
+			"road_tint": Color(0.62, 0.42, 0.26),
+			"water_shallow": Color(0.08, 0.74, 0.74),
+			"water_deep": Color(0.02, 0.36, 0.48),
 		}
-	}
-
-
-static func _level_3_sunset_waterfall_ridge() -> Dictionary:
-	return {
-		"index": 2,
-		"id": "waterfall_ridge",
-		"name": "3. Sunset Waterfall Ridge",
-		"subtitle": "Golden Sunset • Cliffside Waterfall Pools",
-		"description": "Dramatic golden-hour ridge highway with cascading mountain waterfalls plunging into turquoise cliffside pools.",
-		"difficulty": "Hard",
-		"difficulty_stars": 3,
+	},
+	{
+		"biome_id": "sakura_pass",
+		"title": "Sakura Highland Pass",
+		"chapter_name": "Chapter 3 • Sakura Highlands",
+		"subtitle": "Cherry Blossom Ridges • Crimson Torii Bridges",
+		"weather": "clear",
+		"tree_style": "sakura",
+		"bridge_color": Color(0.86, 0.16, 0.20),
+		"env": {
+			"sky_top": Color(0.22, 0.46, 0.84),
+			"sky_horizon": Color(0.94, 0.82, 0.90),
+			"ground_horizon": Color(0.42, 0.38, 0.44),
+			"sun_color": Color(1.0, 0.94, 0.92),
+			"sun_energy": 1.30,
+			"sun_pitch_deg": -42.0,
+			"sun_yaw_deg": 44.0,
+			"fog_color": Color(0.90, 0.80, 0.88),
+			"fog_density": 0.0011,
+			"snow_height": 230.0,
+			"grass_tint": Color(0.26, 0.52, 0.26),
+			"rock_tint": Color(0.48, 0.46, 0.50),
+			"road_tint": Color(0.38, 0.36, 0.38),
+			"water_shallow": Color(0.18, 0.72, 0.86),
+			"water_deep": Color(0.06, 0.34, 0.58),
+		}
+	},
+	{
+		"biome_id": "autumn_ridge",
+		"title": "Autumn Maple Highlands",
+		"chapter_name": "Chapter 4 • Autumn Maple Ridge",
+		"subtitle": "Golden Maple Forests • Timber Canyon Bridges",
 		"weather": "sunset",
-		"surface_summary": "Golden Sunset • Cascading Waterfalls • Switchbacks",
-		"par_time_sec": 98.0,
-		"completion_reward": 480,
-		"seed": 333,
-		"base_road_width": 14.4,
-		"min_road_width": 11.4,
-		"road_roughness": 0.14,
-		"cliff_intensity": 0.85,
-		"tree_density": 0.55,
-		"coin_clusters": 16,
-		"checkpoint_fractions": [0.20, 0.44, 0.66, 0.86],
-		"waypoints": [
-			Vector3(0.0, 0.0, 0.0),
-			Vector3(0.0, 1.5, 34.0),
-			Vector3(28.0, 16.0, 96.0),
-			Vector3(58.0, 32.0, 160.0),
-			Vector3(30.0, 30.0, 224.0),  # Waterfall Laguna 1
-			Vector3(-20.0, 52.0, 288.0),
-			Vector3(-54.0, 76.0, 352.0),
-			Vector3(-22.0, 74.0, 418.0), # Waterfall Laguna 2
-			Vector3(26.0, 102.0, 484.0),
-			Vector3(48.0, 128.0, 550.0),
-			Vector3(18.0, 148.0, 614.0),
-			Vector3(4.0, 156.0, 662.0),
-		],
-		"water_zones": [
-			{"start": 0.28, "end": 0.37, "depth": 0.56, "flow_speed": 2.2, "flow_side": 1.0, "waterfall": true},
-			{"start": 0.57, "end": 0.66, "depth": 0.62, "flow_speed": 2.5, "flow_side": -1.0, "waterfall": true},
-		],
-		"mud_zones": [
-			{"start": 0.66, "end": 0.71, "grip_mult": 0.66, "drag": 1.5},
-		],
-		"narrow_zones": [
-			{"start": 0.16, "end": 0.27, "width_mult": 0.82, "camber_deg": 2.4, "cliff_side": 1},
-			{"start": 0.42, "end": 0.55, "width_mult": 0.82, "camber_deg": -2.4, "cliff_side": -1},
-			{"start": 0.74, "end": 0.90, "width_mult": 0.80, "camber_deg": 2.0, "cliff_side": 0},
-		],
-		"rock_zones": [
-			{"start": 0.20, "end": 0.27, "count": 5, "scale": 0.75},
-			{"start": 0.72, "end": 0.86, "count": 7, "scale": 0.80},
-		],
-		"log_bridges": [0.48],
-		"environment": {
-			"sky_top": Color(0.16, 0.18, 0.44),
+		"tree_style": "autumn",
+		"bridge_color": Color(0.68, 0.36, 0.14),
+		"env": {
+			"sky_top": Color(0.16, 0.34, 0.68),
+			"sky_horizon": Color(0.96, 0.70, 0.42),
+			"ground_horizon": Color(0.44, 0.28, 0.18),
+			"sun_color": Color(1.0, 0.84, 0.58),
+			"sun_energy": 1.34,
+			"sun_pitch_deg": -32.0,
+			"sun_yaw_deg": 48.0,
+			"fog_color": Color(0.88, 0.66, 0.44),
+			"fog_density": 0.0012,
+			"snow_height": 260.0,
+			"grass_tint": Color(0.64, 0.42, 0.14),
+			"rock_tint": Color(0.48, 0.40, 0.34),
+			"road_tint": Color(0.42, 0.34, 0.26),
+			"water_shallow": Color(0.14, 0.62, 0.70),
+			"water_deep": Color(0.05, 0.26, 0.42),
+		}
+	},
+	{
+		"biome_id": "granite_gorge",
+		"title": "Thunder Granite Gorge",
+		"chapter_name": "Chapter 5 • Granite Gorge",
+		"subtitle": "Mountain Rainshowers • Steel Arch Bridges & Rapids",
+		"weather": "rain",
+		"tree_style": "pine",
+		"bridge_color": Color(0.24, 0.54, 0.82),
+		"env": {
+			"sky_top": Color(0.18, 0.26, 0.38),
+			"sky_horizon": Color(0.50, 0.58, 0.66),
+			"ground_horizon": Color(0.26, 0.30, 0.34),
+			"sun_color": Color(0.86, 0.90, 0.96),
+			"sun_energy": 1.08,
+			"sun_pitch_deg": -48.0,
+			"sun_yaw_deg": -28.0,
+			"fog_color": Color(0.48, 0.56, 0.64),
+			"fog_density": 0.0018,
+			"snow_height": 220.0,
+			"grass_tint": Color(0.22, 0.40, 0.22),
+			"rock_tint": Color(0.44, 0.45, 0.48),
+			"road_tint": Color(0.36, 0.36, 0.38),
+			"water_shallow": Color(0.14, 0.56, 0.66),
+			"water_deep": Color(0.05, 0.24, 0.38),
+		}
+	},
+	{
+		"biome_id": "sunset_waterfall",
+		"title": "Sunset Waterfall Ridge",
+		"chapter_name": "Chapter 6 • Waterfall Ridge",
+		"subtitle": "Golden Sunset • Twin Waterfalls & High Sky-Bridges",
+		"weather": "sunset",
+		"tree_style": "pine",
+		"bridge_color": Color(0.92, 0.58, 0.14),
+		"env": {
+			"sky_top": Color(0.16, 0.18, 0.46),
 			"sky_horizon": Color(0.98, 0.52, 0.24),
-			"ground_horizon": Color(0.34, 0.22, 0.18),
+			"ground_horizon": Color(0.36, 0.22, 0.18),
 			"sun_color": Color(1.0, 0.74, 0.44),
 			"sun_energy": 1.38,
-			"sun_pitch_deg": -22.0,
+			"sun_pitch_deg": -23.0,
 			"sun_yaw_deg": 56.0,
 			"fog_color": Color(0.86, 0.54, 0.34),
-			"fog_density": 0.0018,
-			"snow_height": 195.0,
-			"grass_tint": Color(0.34, 0.38, 0.18),
+			"fog_density": 0.0014,
+			"snow_height": 260.0,
+			"grass_tint": Color(0.32, 0.40, 0.18),
 			"rock_tint": Color(0.56, 0.40, 0.30),
-			"road_tint": Color(0.52, 0.38, 0.28),
-			"water_shallow": Color(0.16, 0.66, 0.70),
+			"road_tint": Color(0.48, 0.36, 0.28),
+			"water_shallow": Color(0.16, 0.68, 0.72),
 			"water_deep": Color(0.06, 0.30, 0.46),
 		}
-	}
-
-
-static func _level_4_monsoon_storm_hollow() -> Dictionary:
-	return {
-		"index": 3,
-		"id": "monsoon_storm",
-		"name": "4. Monsoon Storm Hollow",
-		"subtitle": "Thunder & Lightning • Flooded River Basins",
-		"description": "Fierce monsoon thunderstorm with lightning flashes, three deep flooded river basins, strong cross-currents, and slick mud banks.",
-		"difficulty": "Very Hard",
-		"difficulty_stars": 4,
+	},
+	{
+		"biome_id": "sundarbans_monsoon",
+		"title": "Sundarbans Monsoon Delta",
+		"chapter_name": "Chapter 7 • Monsoon Delta",
+		"subtitle": "Thunder & Lightning • Padma Truss Bridges & Flooded Rivers",
 		"weather": "storm",
-		"surface_summary": "Thunderstorm & Lightning • Deep Flooded Rivers • Mud",
-		"par_time_sec": 110.0,
-		"completion_reward": 620,
-		"seed": 444,
-		"base_road_width": 15.6,
-		"min_road_width": 12.2,
-		"road_roughness": 0.16,
-		"cliff_intensity": 0.58,
-		"tree_density": 1.05,
-		"coin_clusters": 18,
-		"checkpoint_fractions": [0.18, 0.38, 0.58, 0.78, 0.90],
-		"waypoints": [
-			Vector3(0.0, 0.0, 0.0),
-			Vector3(0.0, 1.0, 34.0),
-			Vector3(-20.0, 9.0, 96.0),
-			Vector3(-38.0, 5.0, 162.0),  # Flooded Basin 1
-			Vector3(-12.0, 24.0, 228.0),
-			Vector3(28.0, 40.0, 294.0),
-			Vector3(46.0, 36.5, 360.0),  # Flooded Basin 2
-			Vector3(18.0, 62.0, 428.0),
-			Vector3(-22.0, 84.0, 496.0),
-			Vector3(-36.0, 81.0, 562.0), # Flooded Basin 3
-			Vector3(-10.0, 108.0, 628.0),
-			Vector3(10.0, 124.0, 686.0),
-		],
-		"water_zones": [
-			{"start": 0.19, "end": 0.29, "depth": 0.70, "flow_speed": 2.9, "flow_side": 1.0, "waterfall": true},
-			{"start": 0.48, "end": 0.57, "depth": 0.78, "flow_speed": 3.2, "flow_side": -1.0, "waterfall": true},
-			{"start": 0.76, "end": 0.85, "depth": 0.74, "flow_speed": 3.0, "flow_side": 1.0, "waterfall": false},
-		],
-		"mud_zones": [
-			{"start": 0.29, "end": 0.37, "grip_mult": 0.56, "drag": 1.8},
-			{"start": 0.57, "end": 0.65, "grip_mult": 0.55, "drag": 1.9},
-			{"start": 0.85, "end": 0.91, "grip_mult": 0.58, "drag": 1.7},
-		],
-		"narrow_zones": [
-			{"start": 0.38, "end": 0.47, "width_mult": 0.84, "camber_deg": 2.2, "cliff_side": 1},
-			{"start": 0.66, "end": 0.75, "width_mult": 0.82, "camber_deg": -2.2, "cliff_side": -1},
-		],
-		"rock_zones": [
-			{"start": 0.36, "end": 0.46, "count": 6, "scale": 0.80},
-			{"start": 0.65, "end": 0.75, "count": 7, "scale": 0.84},
-		],
-		"environment": {
-			"sky_top": Color(0.08, 0.11, 0.18),
-			"sky_horizon": Color(0.26, 0.32, 0.40),
-			"ground_horizon": Color(0.14, 0.18, 0.20),
-			"sun_color": Color(0.76, 0.84, 0.96),
-			"sun_energy": 0.82,
+		"tree_style": "tropical",
+		"bridge_color": Color(0.72, 0.76, 0.80),
+		"env": {
+			"sky_top": Color(0.08, 0.12, 0.20),
+			"sky_horizon": Color(0.28, 0.36, 0.44),
+			"ground_horizon": Color(0.14, 0.20, 0.20),
+			"sun_color": Color(0.78, 0.86, 0.96),
+			"sun_energy": 0.88,
 			"sun_pitch_deg": -48.0,
 			"sun_yaw_deg": 18.0,
-			"fog_color": Color(0.25, 0.30, 0.37),
-			"fog_density": 0.0034,
-			"snow_height": 220.0,
-			"grass_tint": Color(0.16, 0.34, 0.16),
-			"rock_tint": Color(0.30, 0.32, 0.33),
-			"road_tint": Color(0.30, 0.23, 0.17),
-			"water_shallow": Color(0.16, 0.38, 0.40),
-			"water_deep": Color(0.07, 0.18, 0.24),
+			"fog_color": Color(0.26, 0.32, 0.38),
+			"fog_density": 0.0024,
+			"snow_height": 400.0,
+			"grass_tint": Color(0.14, 0.42, 0.20),
+			"rock_tint": Color(0.32, 0.35, 0.34),
+			"road_tint": Color(0.34, 0.30, 0.26),
+			"water_shallow": Color(0.14, 0.48, 0.46),
+			"water_deep": Color(0.06, 0.22, 0.26),
 		}
-	}
-
-
-static func _level_5_blizzard_summit_expedition() -> Dictionary:
-	return {
-		"index": 4,
-		"id": "blizzard_summit",
-		"name": "5. Blizzard Summit Expedition",
-		"subtitle": "Alpine Snowstorm • Glacial Meltwater Rivers",
-		"description": "Ultimate high-altitude blizzard race across glacial meltwater rivers, snow-packed boulder ridges, and steep 28° summit climbs.",
-		"difficulty": "Extreme God-Tier",
-		"difficulty_stars": 5,
+	},
+	{
+		"biome_id": "volcanic_peak",
+		"title": "Volcanic Obsidian Peak",
+		"chapter_name": "Chapter 8 • Volcanic Peak",
+		"subtitle": "Crimson Dusk • Basalt Cliffs & Thermal Crater Bridges",
+		"weather": "sunset",
+		"tree_style": "charred",
+		"bridge_color": Color(0.90, 0.26, 0.12),
+		"env": {
+			"sky_top": Color(0.12, 0.08, 0.16),
+			"sky_horizon": Color(0.88, 0.30, 0.14),
+			"ground_horizon": Color(0.22, 0.12, 0.10),
+			"sun_color": Color(1.0, 0.60, 0.34),
+			"sun_energy": 1.28,
+			"sun_pitch_deg": -26.0,
+			"sun_yaw_deg": -42.0,
+			"fog_color": Color(0.52, 0.24, 0.18),
+			"fog_density": 0.0016,
+			"snow_height": 450.0,
+			"grass_tint": Color(0.24, 0.22, 0.18),
+			"rock_tint": Color(0.20, 0.19, 0.21),
+			"road_tint": Color(0.26, 0.25, 0.27),
+			"water_shallow": Color(0.14, 0.64, 0.72),
+			"water_deep": Color(0.05, 0.28, 0.40),
+		}
+	},
+	{
+		"biome_id": "arctic_fjord",
+		"title": "Arctic Glacier Fjord",
+		"chapter_name": "Chapter 9 • Arctic Fjord",
+		"subtitle": "Snow Flurries • Glacial Rivers & Cable-Stayed Bridges",
 		"weather": "snow",
-		"surface_summary": "3D Blizzard Snowstorm • Glacial Rivers • Summit Climb",
-		"par_time_sec": 128.0,
-		"completion_reward": 900,
-		"seed": 555,
-		"base_road_width": 14.2,
-		"min_road_width": 11.0,
-		"road_roughness": 0.18,
-		"cliff_intensity": 0.95,
-		"tree_density": 0.40,
-		"coin_clusters": 20,
-		"checkpoint_fractions": [0.16, 0.34, 0.52, 0.68, 0.84],
-		"waypoints": [
-			Vector3(0.0, 0.0, 0.0),
-			Vector3(0.0, 2.0, 34.0),
-			Vector3(28.0, 20.0, 98.0),
-			Vector3(56.0, 17.5, 164.0),  # Glacial Meltwater River 1
-			Vector3(24.0, 46.0, 232.0),
-			Vector3(-24.0, 74.0, 298.0),
-			Vector3(-56.0, 98.0, 366.0),
-			Vector3(-24.0, 95.5, 434.0), # Glacial Meltwater River 2
-			Vector3(24.0, 128.0, 502.0),
-			Vector3(54.0, 160.0, 570.0),
-			Vector3(20.0, 192.0, 638.0),
-			Vector3(-8.0, 218.0, 704.0),
-			Vector3(0.0, 226.0, 754.0),
-		],
-		"water_zones": [
-			{"start": 0.18, "end": 0.27, "depth": 0.62, "flow_speed": 2.8, "flow_side": -1.0, "waterfall": true},
-			{"start": 0.53, "end": 0.62, "depth": 0.68, "flow_speed": 3.1, "flow_side": 1.0, "waterfall": true},
-		],
-		"mud_zones": [
-			{"start": 0.62, "end": 0.68, "grip_mult": 0.60, "drag": 1.6},
-		],
-		"narrow_zones": [
-			{"start": 0.32, "end": 0.48, "width_mult": 0.80, "camber_deg": -2.5, "cliff_side": -1},
-			{"start": 0.72, "end": 0.92, "width_mult": 0.78, "camber_deg": 2.2, "cliff_side": 0},
-		],
-		"rock_zones": [
-			{"start": 0.10, "end": 0.17, "count": 6, "scale": 0.82},
-			{"start": 0.36, "end": 0.48, "count": 8, "scale": 0.88},
-			{"start": 0.72, "end": 0.90, "count": 9, "scale": 0.90},
-		],
-		"log_bridges": [0.31, 0.70],
-		"environment": {
-			"sky_top": Color(0.18, 0.34, 0.58),
-			"sky_horizon": Color(0.78, 0.86, 0.95),
-			"ground_horizon": Color(0.56, 0.62, 0.70),
-			"sun_color": Color(0.96, 0.97, 1.0),
+		"tree_style": "snow_pine",
+		"bridge_color": Color(0.20, 0.68, 0.94),
+		"env": {
+			"sky_top": Color(0.16, 0.36, 0.64),
+			"sky_horizon": Color(0.76, 0.88, 0.96),
+			"ground_horizon": Color(0.54, 0.64, 0.74),
+			"sun_color": Color(0.96, 0.98, 1.0),
 			"sun_energy": 1.28,
 			"sun_pitch_deg": -36.0,
 			"sun_yaw_deg": -44.0,
-			"fog_color": Color(0.78, 0.85, 0.94),
-			"fog_density": 0.0024,
-			"snow_height": 75.0,
-			"grass_tint": Color(0.28, 0.38, 0.26),
-			"rock_tint": Color(0.38, 0.41, 0.46),
-			"road_tint": Color(0.44, 0.43, 0.42),
-			"water_shallow": Color(0.22, 0.74, 0.92),
-			"water_deep": Color(0.06, 0.36, 0.62),
+			"fog_color": Color(0.76, 0.86, 0.95),
+			"fog_density": 0.0016,
+			"snow_height": 65.0,
+			"grass_tint": Color(0.32, 0.46, 0.42),
+			"rock_tint": Color(0.42, 0.48, 0.56),
+			"road_tint": Color(0.42, 0.44, 0.48),
+			"water_shallow": Color(0.20, 0.78, 0.94),
+			"water_deep": Color(0.05, 0.38, 0.66),
 		}
+	},
+	{
+		"biome_id": "himalayan_summit",
+		"title": "Himalayan Blizzard Summit",
+		"chapter_name": "Chapter 10 • Himalayan Summit",
+		"subtitle": "Extreme Blizzard • Sky-High Bridges & 8,000m Peaks",
+		"weather": "snow",
+		"tree_style": "snow_pine",
+		"bridge_color": Color(0.96, 0.74, 0.16),
+		"env": {
+			"sky_top": Color(0.10, 0.24, 0.50),
+			"sky_horizon": Color(0.72, 0.82, 0.94),
+			"ground_horizon": Color(0.52, 0.58, 0.68),
+			"sun_color": Color(0.96, 0.97, 1.0),
+			"sun_energy": 1.30,
+			"sun_pitch_deg": -38.0,
+			"sun_yaw_deg": 38.0,
+			"fog_color": Color(0.74, 0.82, 0.92),
+			"fog_density": 0.0020,
+			"snow_height": 32.0,
+			"grass_tint": Color(0.36, 0.44, 0.44),
+			"rock_tint": Color(0.36, 0.40, 0.48),
+			"road_tint": Color(0.40, 0.41, 0.44),
+			"water_shallow": Color(0.24, 0.80, 0.96),
+			"water_deep": Color(0.06, 0.36, 0.64),
+		}
+	}
+]
+
+
+# Returns the 10 Free-Play World Map Biomes (stage_id 0..9)
+static func get_all_levels() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for b_idx in range(BIOMES.size()):
+		out.append(_generate_stage_spec(b_idx, b_idx, 0, float(b_idx) / 9.0, false))
+	return out
+
+
+# Unified stage getter:
+# - stage_id 0..9     => 10 Signature World Map Biomes
+# - stage_id 100..199 => Campaign Level 1..100 (each progressively harder than the previous!)
+static func get_level(stage_id: int) -> Dictionary:
+	if stage_id >= 100:
+		var camp_lvl := clampi(stage_id - 99, 1, 100)
+		return get_campaign_level(camp_lvl)
+	var m_idx := clampi(stage_id, 0, BIOMES.size() - 1)
+	return _generate_stage_spec(m_idx, m_idx, 0, float(m_idx) / 9.0, false)
+
+
+static func get_campaign_level(campaign_lvl_1_to_100: int) -> Dictionary:
+	var lvl := clampi(campaign_lvl_1_to_100, 1, 100)
+	@warning_ignore("integer_division")
+	var chapter_idx := clampi((lvl - 1) / 10, 0, 9)
+	var stage_in_chapter := ((lvl - 1) % 10) + 1
+	var difficulty_0_1 := float(lvl - 1) / 99.0
+	return _generate_stage_spec(99 + lvl, chapter_idx, lvl, difficulty_0_1, true, stage_in_chapter)
+
+
+static func get_chapter_title(chapter_idx_0_to_9: int) -> String:
+	var b: Dictionary = BIOMES[clampi(chapter_idx_0_to_9, 0, BIOMES.size() - 1)]
+	return String(b["chapter_name"])
+
+
+static func _generate_stage_spec(stage_id: int, biome_idx: int, camp_lvl: int, diff: float, is_campaign: bool, stage_in_chap: int = 1) -> Dictionary:
+	var b: Dictionary = BIOMES[clampi(biome_idx, 0, BIOMES.size() - 1)]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 10007 + (camp_lvl * 7919 if is_campaign else (biome_idx + 1) * 3571)
+
+	# Smoothly & monotonically increasing length, climb, switchback sweep, rivers & bridges from Level 1 -> 100!
+	var total_z := lerpf(470.0, 1360.0, diff) if is_campaign else lerpf(620.0, 980.0, diff)
+	var total_climb := lerpf(36.0, 255.0, pow(diff, 1.08)) if is_campaign else lerpf(65.0, 175.0, diff)
+	var base_width := lerpf(18.2, 14.4, diff * 0.85)
+	var min_width := lerpf(15.2, 11.8, diff * 0.85)
+	var seg_count := clampi(int(round(total_z / 64.0)), 8, 20)
+	var seg_dz := total_z / float(seg_count)
+
+	# Decide 3D Bridge spans & 3D River crossings along non-overlapping interior segments
+	var bridge_zones: Array[Dictionary] = []
+	var water_zones: Array[Dictionary] = []
+	var mud_zones: Array[Dictionary] = []
+	var narrow_zones: Array[Dictionary] = []
+	var rock_zones: Array[Dictionary] = []
+
+	# Bridge 1 around 32%-38% of track, optional Bridge 2 around 70%-76% on higher stages!
+	var bridge_1_seg := maxi(2, int(round(float(seg_count) * 0.34)))
+	var bridge_2_seg := maxi(bridge_1_seg + 3, int(round(float(seg_count) * 0.72))) if (seg_count >= 10 and (diff > 0.22 or not is_campaign)) else -99
+
+	# River Ford 1 around 52%-58% of track, optional River Ford 2 around 18%-23% on medium/hard stages!
+	var ford_1_seg := clampi(int(round(float(seg_count) * 0.54)), 3, seg_count - 2)
+	if abs(ford_1_seg - bridge_1_seg) <= 1:
+		ford_1_seg = mini(seg_count - 2, bridge_1_seg + 2)
+	if abs(ford_1_seg - bridge_2_seg) <= 1:
+		ford_1_seg = maxi(3, bridge_2_seg - 2)
+
+	var ford_2_seg := 2 if (diff > 0.42 and bridge_1_seg >= 4) else -99
+
+	# Build smooth, drivable 3D spline waypoints with a LEVEL STARTING PADDOCK (0..34m at y=0.0!)
+	var waypoints: Array[Vector3] = [
+		Vector3(0.0, 0.0, 0.0),
+		Vector3(0.0, 0.0, 32.0), # 100% flat launch paddock — zero rollback on start!
+	]
+
+	var cur_x := 0.0
+	var cur_y := 0.0
+	var lateral_amp := lerpf(16.0, 44.0, diff)
+	var freq := 0.62 + float((camp_lvl if is_campaign else biome_idx) % 4) * 0.11
+
+	for s in range(1, seg_count + 1):
+		var z := 32.0 + float(s) * seg_dz
+		var frac := float(s) / float(seg_count)
+		var target_x := sin(float(s) * freq + float(biome_idx) * 0.9) * lateral_amp
+		# Keep bridge & river crossing segments straighter for clean high-speed approaches!
+		if s == bridge_1_seg or s == bridge_2_seg or s == ford_1_seg or s == ford_2_seg:
+			target_x = lerpf(cur_x, target_x, 0.35)
+		cur_x = target_x
+
+		var dy := (total_climb / float(seg_count)) * lerpf(0.75, 1.22, sin(frac * PI))
+		# River ford dips slightly into a natural valley basin; bridge stays level across the gorge!
+		if s == ford_1_seg or s == ford_2_seg:
+			dy = -1.6
+		elif s == bridge_1_seg or s == bridge_2_seg or s == seg_count:
+			dy = maxf(0.4, dy * 0.25)
+		# Strictly clamp grade so every car climbs smoothly without stalling!
+		dy = clampf(dy, -4.0, seg_dz * 0.34)
+		cur_y = maxf(0.0, cur_y + dy)
+		waypoints.append(Vector3(cur_x, cur_y, z))
+
+	# Normalize feature normalized `t` positions accurately against total Z span
+	var approx_total := 32.0 + total_z
+	for b_seg in [bridge_1_seg, bridge_2_seg]:
+		if b_seg < 0:
+			continue
+		var center_t := clampf((32.0 + (float(b_seg) - 0.15) * seg_dz) / approx_total, 0.16, 0.86)
+		var half_span_t := clampf(21.0 / approx_total, 0.022, 0.045)
+		bridge_zones.append({
+			"start": center_t - half_span_t,
+			"end": center_t + half_span_t,
+			"gorge_depth": lerpf(2.4, 3.8, diff),
+			"bridge_color": b["bridge_color"],
+			"waterfall": true,
+			"flow_side": 1.0 if (b_seg % 2 == 0) else -1.0,
+		})
+
+	for f_seg in [ford_1_seg, ford_2_seg]:
+		if f_seg < 0:
+			continue
+		var center_t := clampf((32.0 + float(f_seg) * seg_dz) / approx_total, 0.14, 0.88)
+		var half_w_t := clampf(25.0 / approx_total, 0.025, 0.048)
+		var w_depth := lerpf(0.38, 0.66, diff)
+		var f_spd := lerpf(1.4, 3.1, diff)
+		water_zones.append({
+			"start": center_t - half_w_t,
+			"end": center_t + half_w_t,
+			"depth": w_depth,
+			"flow_speed": f_spd,
+			"flow_side": -1.0 if (f_seg % 2 == 0) else 1.0,
+			"waterfall": (f_seg == ford_1_seg),
+		})
+		mud_zones.append({
+			"start": center_t + half_w_t,
+			"end": minf(0.92, center_t + half_w_t + 0.04),
+			"grip_mult": lerpf(0.80, 0.64, diff),
+			"drag": lerpf(0.9, 1.5, diff),
+		})
+
+	# Cliff guardrail / banked scenic curve zones
+	narrow_zones.append({
+		"start": 0.60,
+		"end": 0.78,
+		"width_mult": lerpf(0.92, 0.82, diff),
+		"camber_deg": lerpf(1.2, 2.6, diff) * (1.0 if (camp_lvl % 2 == 0) else -1.0),
+		"cliff_side": 1 if (camp_lvl % 2 == 0) else -1,
+	})
+	if diff > 0.35:
+		narrow_zones.append({
+			"start": 0.80,
+			"end": 0.92,
+			"width_mult": lerpf(0.90, 0.80, diff),
+			"camber_deg": -lerpf(1.4, 2.5, diff),
+			"cliff_side": 0,
+		})
+
+	# Roadside verge boulders ONLY (central racing highway stays 100% clear!)
+	rock_zones.append({
+		"start": 0.22,
+		"end": 0.88,
+		"count": int(lerpf(6.0, 14.0, diff)),
+		"scale": lerpf(0.65, 0.90, diff),
+	})
+
+	# Checkpoints every ~25% (or ~20% on longer stages)
+	var cp_fracs: Array = [0.28, 0.56, 0.82] if total_z < 850.0 else [0.22, 0.44, 0.66, 0.84]
+
+	# Fair, progressive 3-Star Par Time calibrated to track length & climb
+	var avg_target_mps := lerpf(14.5, 20.5, diff)
+	var par_time: float = roundf((approx_total / avg_target_mps) + total_climb * 0.08 + 14.0)
+
+	var diff_stars := clampi(1 + int(floor(diff * 4.99)), 1, 5)
+	var diff_labels := ["Rookie", "Skilled", "Pro", "Expert", "Master Legend"]
+	var stage_name := ""
+	var stage_sub := ""
+	var stage_desc := ""
+
+	if is_campaign:
+		stage_name = "LEVEL %d • %s" % [camp_lvl, String(b["title"])]
+		stage_sub = "Ch.%d Stage %d/10  •  %s" % [biome_idx + 1, stage_in_chap, String(b["subtitle"])]
+		stage_desc = "%dm Clear Mountain Highway • +%dm Climb • %d 3D Bridge%s • 3★ Target %.0fs" % [
+			int(round(approx_total)), int(round(cur_y)), bridge_zones.size(), "s" if bridge_zones.size() != 1 else "", par_time
+		]
+	else:
+		stage_name = "MAP %d • %s" % [biome_idx + 1, String(b["title"])]
+		stage_sub = String(b["subtitle"])
+		stage_desc = "Open World Biome Map • %dm Clear Highway • %d Suspension Bridge%s & River Crossings" % [
+			int(round(approx_total)), bridge_zones.size(), "s" if bridge_zones.size() != 1 else ""
+		]
+
+	# Weather escalates naturally on late-chapter finale stages too!
+	var weather_str := String(b["weather"])
+	if is_campaign and stage_in_chap == 10 and weather_str == "clear":
+		weather_str = "sunset" if biome_idx < 4 else "rain"
+
+	return {
+		"index": stage_id,
+		"is_campaign": is_campaign,
+		"campaign_level": camp_lvl,
+		"chapter_index": biome_idx,
+		"id": ("camp_%d" % camp_lvl) if is_campaign else String(b["biome_id"]),
+		"name": stage_name,
+		"short_biome": String(b["title"]),
+		"subtitle": stage_sub,
+		"description": stage_desc,
+		"difficulty": diff_labels[diff_stars - 1],
+		"difficulty_stars": diff_stars,
+		"weather": weather_str,
+		"tree_style": String(b["tree_style"]),
+		"surface_summary": "%dm Road • +%dm Alt • %d Bridge%s" % [
+			int(round(approx_total)), int(round(cur_y)), bridge_zones.size(), "s" if bridge_zones.size() != 1 else ""
+		],
+		"par_time_sec": par_time,
+		"completion_reward": 500 + camp_lvl * 120,
+		"seed": int(rng.seed),
+		"base_road_width": base_width,
+		"min_road_width": min_width,
+		"road_roughness": lerpf(0.05, 0.12, diff),
+		"cliff_intensity": lerpf(0.28, 0.88, diff),
+		"tree_density": 0.85,
+		"coin_clusters": clampi(10 + int(diff * 12.0), 10, 22),
+		"checkpoint_fractions": cp_fracs,
+		"waypoints": waypoints,
+		"bridge_zones": bridge_zones,
+		"water_zones": water_zones,
+		"mud_zones": mud_zones,
+		"narrow_zones": narrow_zones,
+		"rock_zones": rock_zones,
+		"environment": (b["env"] as Dictionary).duplicate(true),
 	}
