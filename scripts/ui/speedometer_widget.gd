@@ -94,7 +94,7 @@ func _draw() -> void:
 	draw_string(disp_font, Vector2(182.0, 64.0), gear_text, HORIZONTAL_ALIGNMENT_CENTER, 92.0, 32, g_col)
 
 	# 3. Slope & Terrain/River Status Pill
-	var badge_txt := "4WD GRIP  %+d°" % int(round(slope_deg))
+	var badge_txt := "GRIP %+d°" % int(round(slope_deg))
 	var badge_col := Color(0.14, 0.66, 0.38, 0.96)
 	if nitro_firing:
 		badge_txt = "NOS BOOST!"

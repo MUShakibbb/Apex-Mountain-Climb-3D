@@ -1,11 +1,11 @@
 class_name GameWorld
 extends Node3D
 
-# v3.0 Master 60+ FPS Campaign, 10-Biome Free Race & Cloud Online Multiplayer Orchestrator:
-# - Real-Time Smart Auto-60FPS Adaptive Scaler (eliminates 15-24 FPS drops on budget Android GPUs!)
-# - MultiMesh O(1) Gold Coin pickups (+18% Nitro Boost per coin, +50% per checkpoint!)
-# - Exact respawn station resync (zero false fell-off-cliff map kickouts!)
-# - Full 1-to-100 Campaign 3-Star progression & Online WSS Cloud Multiplayer podium sync!
+# v4.0 Master AAA 10-World, 100-Level Campaign, Free-Roam & Cloud Multiplayer Orchestrator:
+# - Orchestrates MountainTerrainBuilder + WorldArchitectureBuilder + TrafficAndObstacles + CockpitInterior3D
+# - Toggleable Radial Velocity Speed & Nitro Motion Blur post-processing shader layer
+# - Automatic 3D Vehicle High-Beam Headlights at night, in rainstorms, and inside 3D Tunnels!
+# - Map-matched 44.1 kHz Stereo Racing Soundtracks + Stereo Environmental Ambience Loops
 
 var level_index: int = 100
 var level_data: Dictionary = {}
@@ -14,6 +14,7 @@ var active_weather: String = "clear"
 var world_env: WorldEnvironment
 var sun_light: DirectionalLight3D
 var terrain_builder: MountainTerrainBuilder
+var traffic_system: TrafficAndObstacles
 var weather_system: WeatherSystem
 var vehicle: OffroadVehicle
 var chase_camera: ChaseCamera3D
@@ -21,18 +22,21 @@ var tire_tracks: TireTrackSystem
 var vehicle_vfx: VehicleVFX
 var hud: HUDController
 
-# Multiplayer state
+var _motion_blur_layer: CanvasLayer
+var _motion_blur_rect: ColorRect
+var _motion_blur_mat: ShaderMaterial
+
 var is_multiplayer_race: bool = false
+var is_free_roam: bool = false
 var remote_avatars: Dictionary = {}
 var _net_send_accum: float = 0.0
 var _countdown_remaining: float = 0.0
 var _last_countdown_int: int = -1
 var _progress_hint_idx: int = 0
 
-# Real-time Smart Auto-60FPS Adaptive Optimizer state
 var _fps_eval_timer: float = 0.0
 var _fps_frame_counter: int = 0
-var _adaptive_scale_cur: float = 0.68
+var _adaptive_scale_cur: float = 0.78
 
 var last_checkpoint_transform: Transform3D = Transform3D.IDENTITY
 var elapsed_sec: float = 0.0
@@ -53,6 +57,7 @@ func _ready() -> void:
 		if not is_multiplayer_race and GameState.play_mode == "campaign" and GameState.selected_level_index < 100:
 			GameState.select_campaign_stage(GameState.selected_campaign_level)
 		level_index = GameState.selected_level_index
+		is_free_roam = (GameState.free_roam_mode and not is_multiplayer_race and level_index < 100)
 	level_data = LevelCatalog.get_level(level_index)
 
 	active_weather = String(level_data.get("weather", "clear"))
@@ -61,7 +66,10 @@ func _ready() -> void:
 
 	_setup_environment_and_lighting()
 	_setup_terrain_weather_and_vehicles()
+	_setup_motion_blur_layer()
 	_setup_hud()
+	if GameState != null:
+		GameState.apply_runtime_settings()
 	_apply_graphics_settings()
 
 	if GameState != null and not GameState.settings_changed.is_connected(_apply_graphics_settings):
@@ -71,14 +79,23 @@ func _ready() -> void:
 		_setup_multiplayer_hooks()
 		_countdown_remaining = 3.2
 		vehicle.controls_enabled = false
+	elif not is_free_roam:
+		_countdown_remaining = 1.9
+		vehicle.controls_enabled = false
 
 	if AudioManager != null:
 		AudioManager.set_engine_running(true)
+		AudioManager.play_music(String(level_data.get("music", "rush")))
+		var amb_key := "rain" if active_weather in ["rain", "storm"] else String(level_data.get("ambience", "wind"))
+		AudioManager.play_ambience(amb_key)
 
 
 func _exit_tree() -> void:
+	if GameState != null and GameState.settings_changed.is_connected(_apply_graphics_settings):
+		GameState.settings_changed.disconnect(_apply_graphics_settings)
 	if AudioManager != null:
 		AudioManager.set_engine_running(false)
+		AudioManager.stop_ambience()
 
 
 func _setup_environment_and_lighting() -> void:
@@ -88,42 +105,42 @@ func _setup_environment_and_lighting() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = env_cfg.get("sky_top", Color(0.14, 0.44, 0.82))
-	sky_mat.sky_horizon_color = env_cfg.get("sky_horizon", Color(0.66, 0.84, 0.96))
+	sky_mat.sky_top_color = env_cfg.get("sky_top", Color(0.12, 0.42, 0.84))
+	sky_mat.sky_horizon_color = env_cfg.get("sky_horizon", Color(0.66, 0.84, 0.97))
 	sky_mat.ground_horizon_color = env_cfg.get("ground_horizon", Color(0.30, 0.38, 0.34))
-	sky_mat.ground_bottom_color = Color(0.12, 0.13, 0.14)
+	sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.12)
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
-	# Fast constant ambient color + disabled real-time cubemap reflection saves huge GPU bandwidth on budget Android phones!
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = env_cfg.get("sky_horizon", Color(0.68, 0.80, 0.92)).lerp(Color.WHITE, 0.35)
-	env.ambient_light_energy = 0.94
+	env.ambient_light_energy = 0.92
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_light_color = env_cfg.get("fog_color", Color(0.66, 0.80, 0.92))
-	env.fog_density = float(env_cfg.get("fog_density", 0.0012))
-	env.fog_sky_affect = 0.30
+	env.fog_density = float(env_cfg.get("fog_density", 0.0010))
+	env.fog_sky_affect = 0.28
 	world_env.environment = env
 	add_child(world_env)
 
 	sun_light = DirectionalLight3D.new()
 	sun_light.light_color = env_cfg.get("sun_color", Color(1.0, 0.96, 0.88))
-	sun_light.light_energy = float(env_cfg.get("sun_energy", 1.3))
+	sun_light.light_energy = float(env_cfg.get("sun_energy", 1.35))
 	sun_light.rotation_degrees = Vector3(
 		float(env_cfg.get("sun_pitch_deg", -45.0)),
 		float(env_cfg.get("sun_yaw_deg", 35.0)),
 		0.0
 	)
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun_light.directional_shadow_max_distance = 68.0
+	sun_light.directional_shadow_max_distance = 82.0
 	add_child(sun_light)
 
 
 func _setup_terrain_weather_and_vehicles() -> void:
 	terrain_builder = MountainTerrainBuilder.new()
 	terrain_builder.name = "MountainWorld"
+	terrain_builder.free_roam_mode = is_free_roam
 	add_child(terrain_builder)
 	terrain_builder.build_level(level_data)
 
@@ -163,7 +180,7 @@ func _setup_terrain_weather_and_vehicles() -> void:
 
 	vehicle_vfx = VehicleVFX.new()
 	add_child(vehicle_vfx)
-	vehicle_vfx.setup(vehicle)
+	vehicle_vfx.setup(vehicle, bool(level_data.get("is_paved", true)))
 
 	chase_camera = ChaseCamera3D.new()
 	chase_camera.current = true
@@ -175,11 +192,33 @@ func _setup_terrain_weather_and_vehicles() -> void:
 	weather_system.setup(active_weather, chase_camera, sun_light, world_env, level_data.get("environment", {}))
 	terrain_builder.set_wetness(weather_system.get_wetness_amount())
 
+	traffic_system = TrafficAndObstacles.new()
+	traffic_system.name = "TrafficAndObstacles"
+	add_child(traffic_system)
+	traffic_system.setup(terrain_builder, vehicle, level_data, is_multiplayer_race)
+
+	var need_lights := bool(level_data.get("is_night", false)) or weather_system.is_dark_condition()
+	vehicle_vfx.set_headlights_active(need_lights)
+
 	if is_multiplayer_race:
 		for uid in MultiplayerManager.players.keys():
 			if uid == MultiplayerManager.local_uid:
 				continue
 			_spawn_or_update_remote_avatar(uid, MultiplayerManager.players[uid])
+
+
+func _setup_motion_blur_layer() -> void:
+	_motion_blur_layer = CanvasLayer.new()
+	_motion_blur_layer.layer = 1 # Below HUDController (layer = 2) so HUD stays 100% sharp!
+	add_child(_motion_blur_layer)
+
+	_motion_blur_rect = ColorRect.new()
+	_motion_blur_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_motion_blur_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_motion_blur_mat = ShaderMaterial.new()
+	_motion_blur_mat.shader = preload("res://shaders/speed_motion_blur.gdshader")
+	_motion_blur_rect.material = _motion_blur_mat
+	_motion_blur_layer.add_child(_motion_blur_rect)
 
 
 func _setup_multiplayer_hooks() -> void:
@@ -224,11 +263,21 @@ func _on_remote_racer_finished(_uid: String, pname: String, ftime: float) -> voi
 func _setup_hud() -> void:
 	hud = HUDController.new()
 	add_child(hud)
-	hud.show_toast("%s  —  %s" % [String(level_data["name"]), String(level_data["subtitle"])], 2.8)
+	var mode_tag := " [FREE ROAM]" if is_free_roam else ""
+	hud.show_toast("%s%s  —  %s" % [String(level_data["name"]), mode_tag, String(level_data["subtitle"])], 2.8)
+	if chase_camera != null:
+		hud.set_camera_mode_badge(chase_camera.preset_index, chase_camera.get_current_mode_name())
+		chase_camera.camera_mode_changed.connect(func(m_idx: int, m_name: String) -> void:
+			hud.set_camera_mode_badge(m_idx, m_name)
+		)
 
 	hud.recover_requested.connect(recover_vehicle)
 	hud.camera_cycle_requested.connect(func() -> void:
 		var mode_name := chase_camera.cycle_preset()
+		hud.show_toast("CAMERA: %s" % mode_name.to_upper(), 1.6)
+	)
+	hud.camera_preset_selected.connect(func(p_idx: int) -> void:
+		var mode_name := chase_camera.set_preset_index(p_idx, true)
 		hud.show_toast("CAMERA: %s" % mode_name.to_upper(), 1.6)
 	)
 	hud.camera_zoom_changed.connect(func(dz: float) -> void:
@@ -248,7 +297,7 @@ func _setup_hud() -> void:
 			if level_index >= 100 and level_index < 199:
 				GameState.select_campaign_stage((level_index - 99) + 1)
 			elif level_index < 9:
-				GameState.select_biome_map(level_index + 1)
+				GameState.select_biome_map(level_index + 1, is_free_roam)
 			GameState.save_game()
 		get_tree().reload_current_scene()
 	)
@@ -257,13 +306,18 @@ func _setup_hud() -> void:
 func _apply_graphics_settings() -> void:
 	if GameState == null:
 		return
-	GameState.apply_runtime_settings()
-	var quality := String(GameState.settings.get("graphics_quality", "auto"))
-	var shadows := bool(GameState.settings.get("shadows_enabled", false))
+	var quality := String(GameState.settings.get("graphics_quality", "high"))
+	var shadow_q := clampi(int(GameState.settings.get("shadow_quality", 2)), 0, 3)
+	var tex_q := clampi(int(GameState.settings.get("texture_quality", 2)), 0, 3)
+	var blur_on := bool(GameState.settings.get("motion_blur", true))
 
 	if sun_light != null:
-		sun_light.shadow_enabled = shadows and not (quality in ["turbo", "low"])
-		sun_light.directional_shadow_max_distance = 88.0 if quality == "high" else 64.0
+		sun_light.shadow_enabled = (shadow_q > 0)
+		var shadow_dists: Array[float] = [0.0, 52.0, 82.0, 125.0]
+		sun_light.directional_shadow_max_distance = shadow_dists[shadow_q]
+
+	if terrain_builder != null:
+		terrain_builder.set_texture_detail_level(tex_q)
 
 	if world_env != null and world_env.environment != null:
 		world_env.environment.fog_enabled = not (quality in ["turbo", "low"])
@@ -271,11 +325,19 @@ func _apply_graphics_settings() -> void:
 	if chase_camera != null:
 		match quality:
 			"turbo", "low":
-				chase_camera.far = 360.0
+				chase_camera.far = 900.0
+			"ultra":
+				chase_camera.far = 1900.0
 			"high":
-				chase_camera.far = 780.0
+				chase_camera.far = 1650.0
 			_:
-				chase_camera.far = 520.0
+				chase_camera.far = 1350.0
+		var desired_cam := clampi(int(GameState.settings.get("camera_distance_preset", 0)), 0, ChaseCamera3D.PRESETS.size() - 1)
+		if chase_camera.preset_index != desired_cam:
+			chase_camera.set_preset_index(desired_cam, false)
+
+	if _motion_blur_layer != null:
+		_motion_blur_layer.visible = blur_on
 
 	var vp := get_viewport()
 	if vp != null:
@@ -283,8 +345,18 @@ func _apply_graphics_settings() -> void:
 
 
 func _process(delta: float) -> void:
-	# Smart Real-Time Auto-60FPS Adaptive Scaler for entry/mid-range Android GPUs!
-	if GameState == null or not bool(GameState.settings.get("auto_fps_boost", true)):
+	# Update Radial Speed & Nitro Motion Blur Uniforms
+	if _motion_blur_layer != null and _motion_blur_layer.visible and _motion_blur_mat != null and vehicle != null:
+		var spd_factor := clampf((vehicle.speed_kmh - 68.0) / 135.0, 0.0, 0.85)
+		var nit_f := 1.0 if vehicle.is_nitro_active else 0.0
+		var total_blur := clampf(spd_factor + nit_f * 0.55, 0.0, 1.0)
+		_motion_blur_rect.visible = (total_blur > 0.01)
+		if _motion_blur_rect.visible:
+			_motion_blur_mat.set_shader_parameter("blur_strength", total_blur)
+			_motion_blur_mat.set_shader_parameter("nitro_intensity", nit_f)
+
+	# Smart Real-Time Auto-60FPS Adaptive Scaler (active only when Graphics Quality == "auto")
+	if GameState == null or String(GameState.settings.get("graphics_quality", "high")) != "auto":
 		return
 	if elapsed_sec < 1.0 or get_tree().paused:
 		return
@@ -297,16 +369,13 @@ func _process(delta: float) -> void:
 		var vp := get_viewport()
 		if vp != null:
 			if measured_fps < 44.0:
-				# Shed expensive GPU passes automatically so budget phones climb out of 15-24 FPS into smooth 45-60 FPS!
 				if sun_light != null and sun_light.shadow_enabled:
 					sun_light.shadow_enabled = false
-				if world_env != null and world_env.environment != null and world_env.environment.fog_enabled and measured_fps < 34.0:
-					world_env.environment.fog_enabled = false
-				if _adaptive_scale_cur > 0.52:
-					_adaptive_scale_cur = maxf(0.50, _adaptive_scale_cur - 0.06)
+				if _adaptive_scale_cur > 0.54:
+					_adaptive_scale_cur = maxf(0.54, _adaptive_scale_cur - 0.06)
 					vp.scaling_3d_scale = _adaptive_scale_cur
-			elif measured_fps > 58.0 and _adaptive_scale_cur < 0.72:
-				_adaptive_scale_cur = minf(0.72, _adaptive_scale_cur + 0.03)
+			elif measured_fps > 58.0 and _adaptive_scale_cur < 0.82:
+				_adaptive_scale_cur = minf(0.82, _adaptive_scale_cur + 0.03)
 				vp.scaling_3d_scale = _adaptive_scale_cur
 
 
@@ -314,14 +383,20 @@ func _physics_process(delta: float) -> void:
 	if vehicle == null or terrain_builder == null:
 		return
 
+	# Allow automated QA override to bypass start countdown immediately
+	if hud != null and hud.qa_override_active and _countdown_remaining > 0.0:
+		_countdown_remaining = 0.0
+		vehicle.controls_enabled = true
+		hud.set_countdown_banner("")
+
 	if _countdown_remaining > 0.0:
 		_countdown_remaining -= delta
 		vehicle.controls_enabled = false
 		vehicle.brake_input = 1.0
-		var c_num := int(ceil(_countdown_remaining))
+		var c_num := int(ceil(_countdown_remaining * (1.5 if not is_multiplayer_race else 1.0)))
 		if c_num != _last_countdown_int and c_num >= 1:
 			_last_countdown_int = c_num
-			hud.set_countdown_banner("RACE IN %d..." % c_num)
+			hud.set_countdown_banner("%d" % mini(3, c_num))
 			if AudioManager != null:
 				AudioManager.play_sfx("countdown", 1.0, -3.0)
 		if _countdown_remaining <= 0.0:
@@ -329,7 +404,7 @@ func _physics_process(delta: float) -> void:
 			hud.set_countdown_banner("GO!!")
 			if AudioManager != null:
 				AudioManager.play_sfx("go", 1.0, -2.0)
-			get_tree().create_timer(0.8).timeout.connect(func() -> void:
+			get_tree().create_timer(0.75).timeout.connect(func() -> void:
 				if is_instance_valid(hud):
 					hud.set_countdown_banner("")
 			)
@@ -347,12 +422,16 @@ func _physics_process(delta: float) -> void:
 		vehicle.nitro_input = 0.0
 		vehicle.brake_input = 0.85
 
-	# Fast MultiMesh Gold Coin pickup check
 	if not level_finished:
 		terrain_builder.check_coin_pickups(vehicle.global_position)
 
 	var p_info := terrain_builder.get_progress_info(vehicle.global_position, _progress_hint_idx)
 	_progress_hint_idx = int(p_info.get("station_idx", _progress_hint_idx))
+
+	# Automatically engage 3D vehicle headlights inside tunnels, at night, or in storms!
+	if vehicle_vfx != null:
+		var want_hl := bool(level_data.get("is_night", false)) or (weather_system != null and weather_system.is_dark_condition()) or bool(p_info.get("in_tunnel", false))
+		vehicle_vfx.set_headlights_active(want_hl)
 
 	var cur_dist := float(p_info.get("distance_m", 0.0))
 	if cur_dist > max_distance_reached:
@@ -382,7 +461,7 @@ func _physics_process(delta: float) -> void:
 		mp_rank_str = "POS %d%s / %d  •  CODE %s" % [my_pos, ord_suffix, maxi(1, standings.size()), MultiplayerManager.room_code]
 
 	live_score = int(max_distance_reached * 5.0) + checkpoints_cleared * 300 + run_coins_collected * 25 + clean_airtime_bonus
-	var stage_hdr := String(level_data.get("name", "STAGE")).to_upper()
+	var stage_hdr := (String(level_data.get("name", "STAGE")) + (" • FREE ROAM" if is_free_roam else "")).to_upper()
 	hud.update_hud(vehicle, p_info, elapsed_sec, live_score, stage_hdr, mp_rank_str)
 
 
@@ -406,6 +485,13 @@ func _on_vehicle_overturned_changed(is_ov: bool) -> void:
 
 func _on_checkpoint_reached(cp_idx: int, respawn_xf: Transform3D) -> void:
 	if level_finished:
+		return
+	if cp_idx == 99 and is_free_roam:
+		# Free-Roam Summit Portal loops cleanly back to start paddock or lets player keep exploring with 100% Nitro!
+		if hud != null:
+			hud.show_toast("FREE ROAM SUMMIT PORTAL • +100% NITRO!", 2.2)
+		if AudioManager != null:
+			AudioManager.play_sfx("checkpoint", 1.15, -3.0)
 		return
 	checkpoints_cleared += 1
 	last_checkpoint_transform = respawn_xf
@@ -478,7 +564,7 @@ func _refresh_mp_victory_standings() -> void:
 			if bool(p.get("finished", false)):
 				lines.append("#%d  %s (%s) — %.2f s" % [idx + 1, pname, car_name, float(p.get("finish_time", 0.0))])
 			else:
-				lines.append("#%d  %s (%s) — %d%% climbed" % [idx + 1, pname, car_name, int(round(float(p.get("progress", 0.0)) * 100.0))])
+				lines.append("#%d  %s (%s) — %d%% climbed" % [idx + 1, pname, car_name, int(roundf(float(p.get("progress", 0.0)) * 100.0))])
 		mp_txt = "\n".join(lines)
 
 	var par_t := float(level_data.get("par_time_sec", 80.0))

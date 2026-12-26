@@ -3,6 +3,7 @@ extends CanvasLayer
 
 signal recover_requested()
 signal camera_cycle_requested()
+signal camera_preset_selected(preset_idx: int)
 signal camera_zoom_changed(delta_zoom: float)
 signal restart_requested()
 signal main_menu_requested()
@@ -31,6 +32,7 @@ var _mp_rank_lbl: Label
 var _progress_bar: ProgressBar
 var _coins_lbl: Label
 var _score_lbl: Label
+var _cam_btn: Button
 var _toast_lbl: Label
 var _countdown_lbl: Label
 var _toast_timer: float = 0.0
@@ -49,6 +51,7 @@ var _mouse_pos: Vector2 = Vector2.ZERO
 
 var _overturn_banner: PanelContainer
 var _pause_modal: PanelContainer
+var _pause_cam_btns: Array[Button] = []
 var _victory_modal: PanelContainer
 var _victory_title_lbl: Label
 var _victory_details_lbl: Label
@@ -57,6 +60,7 @@ var _next_lvl_btn: Button
 
 
 func _ready() -> void:
+	layer = 2
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_hud()
 
@@ -67,24 +71,24 @@ func _build_hud() -> void:
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(_hud_root)
 
-	# 1. CLEAN MOTORSPORT TOP TELEMETRY BAR
+	# 1. MODERN ASPHALT-STYLE TOP TELEMETRY BAR
 	var top_margin := MarginContainer.new()
 	top_margin.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_margin.add_theme_constant_override("margin_left", 18)
-	top_margin.add_theme_constant_override("margin_right", 18)
+	top_margin.add_theme_constant_override("margin_left", 16)
+	top_margin.add_theme_constant_override("margin_right", 16)
 	top_margin.add_theme_constant_override("margin_top", 10)
 	_hud_root.add_child(top_margin)
 
 	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 10)
+	top_row.add_theme_constant_override("separation", 8)
 	top_margin.add_child(top_row)
 
 	var dist_card := PanelContainer.new()
-	dist_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.20), 12, 2))
+	dist_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.22), 12, 2))
 	var dist_v := VBoxContainer.new()
 	dist_v.add_theme_constant_override("separation", 1)
-	_dist_lbl = UIThemeHelper.make_label("0 / 600 m", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
-	_alt_lbl = UIThemeHelper.make_label("ALT +0m  •  00:00", 15, UIThemeHelper.COL_MUTED)
+	_dist_lbl = UIThemeHelper.make_label("0 / 1200 m", 19, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_alt_lbl = UIThemeHelper.make_label("ALT +0m  •  00:00", 14, UIThemeHelper.COL_MUTED)
 	dist_v.add_child(_dist_lbl)
 	dist_v.add_child(_alt_lbl)
 	dist_card.add_child(dist_v)
@@ -92,45 +96,45 @@ func _build_hud() -> void:
 
 	var prog_card := PanelContainer.new()
 	prog_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	prog_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.20), 12, 2))
+	prog_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(0.10, 0.78, 1.0, 0.35), 12, 2))
 	var prog_v := VBoxContainer.new()
 	prog_v.add_theme_constant_override("separation", 4)
 	var prog_hdr := HBoxContainer.new()
-	_mp_rank_lbl = UIThemeHelper.make_label("CAMPAIGN LV.1", 16, Color(0.28, 0.92, 1.0))
+	_mp_rank_lbl = UIThemeHelper.make_label("STAGE 1", 15, Color(0.28, 0.92, 1.0))
 	_mp_rank_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_fps_ping_lbl = UIThemeHelper.make_label("60 FPS", 16, UIThemeHelper.COL_SUCCESS, HORIZONTAL_ALIGNMENT_RIGHT)
+	_fps_ping_lbl = UIThemeHelper.make_label("60 FPS", 15, UIThemeHelper.COL_SUCCESS, HORIZONTAL_ALIGNMENT_RIGHT)
 	prog_hdr.add_child(_mp_rank_lbl)
 	prog_hdr.add_child(_fps_ping_lbl)
-	_progress_bar = UIThemeHelper.make_stat_bar(0.0, UIThemeHelper.COL_SUCCESS)
-	_progress_bar.custom_minimum_size = Vector2(140, 14)
+	_progress_bar = UIThemeHelper.make_stat_bar(0.0, UIThemeHelper.COL_NITRO)
+	_progress_bar.custom_minimum_size = Vector2(140, 13)
 	prog_v.add_child(prog_hdr)
 	prog_v.add_child(_progress_bar)
 	prog_card.add_child(prog_v)
 	top_row.add_child(prog_card)
 
 	var score_card := PanelContainer.new()
-	score_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.20), 12, 2))
+	score_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.22), 12, 2))
 	var score_v := VBoxContainer.new()
 	score_v.add_theme_constant_override("separation", 1)
-	_coins_lbl = UIThemeHelper.make_label("CASH: ∞", 19, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	_score_lbl = UIThemeHelper.make_label("PTS 0", 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_coins_lbl = UIThemeHelper.make_label("CASH: ∞", 18, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_score_lbl = UIThemeHelper.make_label("PTS 0", 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
 	score_v.add_child(_coins_lbl)
 	score_v.add_child(_score_lbl)
 	score_card.add_child(score_v)
 	top_row.add_child(score_card)
 
-	var cam_btn := Button.new()
-	cam_btn.text = "CAM"
-	UIThemeHelper.style_button(cam_btn, Color(0.16, 0.40, 0.66), Vector2(88, 58), 19)
-	cam_btn.pressed.connect(func() -> void:
+	_cam_btn = Button.new()
+	_cam_btn.text = "CAM: CHASE"
+	UIThemeHelper.style_button(_cam_btn, Color(0.12, 0.42, 0.72), Vector2(130, 56), 15)
+	_cam_btn.pressed.connect(func() -> void:
 		_click()
 		camera_cycle_requested.emit()
 	)
-	top_row.add_child(cam_btn)
+	top_row.add_child(_cam_btn)
 
 	var rec_btn := Button.new()
 	rec_btn.text = "RESET"
-	UIThemeHelper.style_button(rec_btn, Color(0.74, 0.38, 0.10), Vector2(102, 58), 19)
+	UIThemeHelper.style_button(rec_btn, Color(0.74, 0.38, 0.10), Vector2(96, 56), 17)
 	rec_btn.pressed.connect(func() -> void:
 		_click()
 		recover_requested.emit()
@@ -139,27 +143,28 @@ func _build_hud() -> void:
 
 	var pause_btn := Button.new()
 	pause_btn.text = "II"
-	UIThemeHelper.style_button(pause_btn, Color(0.22, 0.27, 0.36), Vector2(64, 58), 22, true)
+	UIThemeHelper.style_button(pause_btn, Color(0.22, 0.27, 0.36), Vector2(60, 56), 21, true)
 	pause_btn.pressed.connect(func() -> void:
 		_click()
 		set_paused(true)
 	)
 	top_row.add_child(pause_btn)
 
-	# 2. BOLD SPORTY TOAST, RACE COUNTDOWN & OVERTURN PROMPT
-	_toast_lbl = UIThemeHelper.make_label("", 24, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true)
+	# 2. TOAST, ANIMATED RACE START COUNTDOWN & OVERTURN PROMPT
+	_toast_lbl = UIThemeHelper.make_label("", 22, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_toast_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_toast_lbl.offset_top = 82
-	_toast_lbl.offset_bottom = 126
+	_toast_lbl.offset_top = 80
+	_toast_lbl.offset_bottom = 122
 	_toast_lbl.visible = false
 	_hud_root.add_child(_toast_lbl)
 
-	_countdown_lbl = UIThemeHelper.make_label("", 58, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_countdown_lbl = UIThemeHelper.make_label("", 66, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_countdown_lbl.set_anchors_preset(Control.PRESET_CENTER)
-	_countdown_lbl.offset_left = -280
-	_countdown_lbl.offset_right = 280
-	_countdown_lbl.offset_top = -52
-	_countdown_lbl.offset_bottom = 52
+	_countdown_lbl.offset_left = -320
+	_countdown_lbl.offset_right = 320
+	_countdown_lbl.offset_top = -60
+	_countdown_lbl.offset_bottom = 60
+	_countdown_lbl.pivot_offset = Vector2(320, 60)
 	_countdown_lbl.visible = false
 	_hud_root.add_child(_countdown_lbl)
 
@@ -186,7 +191,7 @@ func _build_hud() -> void:
 	_overturn_banner.add_child(ov_v)
 	_hud_root.add_child(_overturn_banner)
 
-	# 3. ERGONOMIC SMARTPHONE TOUCH CONTROLS WITH DEDICATED GLOWING NITRO BOOST BUTTON!
+	# 3. ERGONOMIC SMARTPHONE TOUCH CONTROLS + SPEEDOMETER & NITRO
 	var bot_margin := MarginContainer.new()
 	bot_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bot_margin.offset_top = -238
@@ -199,17 +204,15 @@ func _build_hud() -> void:
 	bot_row.add_theme_constant_override("separation", 12)
 	bot_margin.add_child(bot_row)
 
-	# Left-thumb Steering Cluster
 	var steer_row := HBoxContainer.new()
 	steer_row.size_flags_vertical = Control.SIZE_SHRINK_END
 	steer_row.add_theme_constant_override("separation", 14)
-	_pad_left = _make_touch_pad("◀\nLEFT", Vector2(144, 134), Color(0.11, 0.18, 0.28, 0.86), 23)
-	_pad_right = _make_touch_pad("▶\nRIGHT", Vector2(144, 134), Color(0.11, 0.18, 0.28, 0.86), 23)
+	_pad_left = _make_touch_pad("◀\nLEFT", Vector2(144, 134), Color(0.09, 0.16, 0.26, 0.84), 22)
+	_pad_right = _make_touch_pad("▶\nRIGHT", Vector2(144, 134), Color(0.09, 0.16, 0.26, 0.84), 22)
 	steer_row.add_child(_pad_left)
 	steer_row.add_child(_pad_right)
 	bot_row.add_child(steer_row)
 
-	# Center Motorsport Speedometer + Nitro Gauge
 	var center_spacer := CenterContainer.new()
 	center_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_spacer.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -217,21 +220,19 @@ func _build_hud() -> void:
 	center_spacer.add_child(_speedo)
 	bot_row.add_child(center_spacer)
 
-	# Right-thumb Driving & NITRO Boost Cluster:
-	# [DRIFT]  [BRAKE]  +  Stacked/Side [⚡ NITRO BOOST] above/next to [▲ GAS] for effortless thumb boost!
 	var pedals_row := HBoxContainer.new()
 	pedals_row.size_flags_vertical = Control.SIZE_SHRINK_END
 	pedals_row.add_theme_constant_override("separation", 12)
 
-	_pad_handbrake = _make_touch_pad("DRIFT", Vector2(100, 118), Color(0.48, 0.26, 0.08, 0.88), 19)
-	_pad_brake = _make_touch_pad("▼\nBRAKE", Vector2(128, 134), Color(0.62, 0.12, 0.14, 0.88), 22)
+	_pad_handbrake = _make_touch_pad("DRIFT", Vector2(100, 118), Color(0.48, 0.26, 0.08, 0.86), 19)
+	_pad_brake = _make_touch_pad("▼\nBRAKE", Vector2(128, 134), Color(0.62, 0.12, 0.14, 0.86), 21)
 
 	var gas_nitro_col := VBoxContainer.new()
 	gas_nitro_col.size_flags_vertical = Control.SIZE_SHRINK_END
 	gas_nitro_col.add_theme_constant_override("separation", 10)
-	_pad_nitro = _make_touch_pad("⚡ NITRO", Vector2(154, 72), Color(0.04, 0.56, 0.88, 0.92), 21)
+	_pad_nitro = _make_touch_pad("⚡ NITRO", Vector2(154, 72), Color(0.04, 0.56, 0.90, 0.90), 20)
 	_pad_nitro_lbl = _pad_nitro.get_child(0) as Label
-	_pad_gas = _make_touch_pad("▲\nGAS", Vector2(154, 134), Color(0.10, 0.58, 0.28, 0.90), 25)
+	_pad_gas = _make_touch_pad("▲\nGAS", Vector2(154, 134), Color(0.10, 0.58, 0.28, 0.88), 24)
 	gas_nitro_col.add_child(_pad_nitro)
 	gas_nitro_col.add_child(_pad_gas)
 
@@ -242,6 +243,18 @@ func _build_hud() -> void:
 
 	_build_pause_modal()
 	_build_victory_modal()
+
+
+func set_camera_mode_badge(mode_idx: int, _mode_name: String) -> void:
+	var short_names := ["CHASE", "CLOSE", "HOOD", "COCKPIT", "CINEMA"]
+	var s_lbl: String = short_names[clampi(mode_idx, 0, short_names.size() - 1)]
+	if _cam_btn != null:
+		_cam_btn.text = "CAM: %s" % s_lbl
+	# In First-Person Cockpit mode, hide duplicate 2D center dial so the 3D steering wheel & live 3D gauges are 100% unobstructed!
+	if _speedo != null:
+		_speedo.visible = (mode_idx != 3)
+	for i in range(_pause_cam_btns.size()):
+		UIThemeHelper.style_button(_pause_cam_btns[i], UIThemeHelper.COL_ACCENT if i == mode_idx else Color(0.16, 0.24, 0.36), Vector2(82, 42), 13)
 
 
 func _make_touch_pad(title: String, min_sz: Vector2, bg_col: Color, font_sz: int) -> PanelContainer:
@@ -385,9 +398,16 @@ func _process(delta: float) -> void:
 
 
 func set_countdown_banner(txt: String) -> void:
-	if _countdown_lbl != null:
-		_countdown_lbl.text = txt
-		_countdown_lbl.visible = not txt.is_empty()
+	if _countdown_lbl == null:
+		return
+	_countdown_lbl.text = txt
+	_countdown_lbl.visible = not txt.is_empty()
+	if not txt.is_empty():
+		var col := UIThemeHelper.COL_SUCCESS if "GO" in txt else UIThemeHelper.COL_ACCENT_GOLD
+		_countdown_lbl.add_theme_color_override("font_color", col)
+		_countdown_lbl.scale = Vector2(1.26, 1.26)
+		var tw := create_tween()
+		tw.tween_property(_countdown_lbl, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func update_hud(vehicle: OffroadVehicle, progress_info: Dictionary, elapsed_sec: float, score: int, stage_title: String = "", mp_rank_text: String = "") -> void:
@@ -409,11 +429,11 @@ func update_hud(vehicle: OffroadVehicle, progress_info: Dictionary, elapsed_sec:
 			vehicle.is_airborne
 		)
 		if _pad_nitro_lbl != null:
-			_pad_nitro_lbl.text = "⚡ NITRO %d%%" % int(round(vehicle.nitro_charge))
+			_pad_nitro_lbl.text = "⚡ NITRO %d%%" % int(roundf(vehicle.nitro_charge))
 
-	var dist_m := int(round(float(progress_info.get("distance_m", 0.0))))
-	var total_m := int(round(float(progress_info.get("total_m", 600.0)) * 0.965))
-	var alt_m := int(round(float(progress_info.get("altitude_m", 0.0))))
+	var dist_m := int(roundf(float(progress_info.get("distance_m", 0.0))))
+	var total_m := int(roundf(float(progress_info.get("total_m", 1200.0)) * 0.965))
+	var alt_m := int(roundf(float(progress_info.get("altitude_m", 0.0))))
 	var prog := float(progress_info.get("progress", 0.0)) * 100.0
 
 	_dist_lbl.text = "%d / %d m" % [mini(dist_m, total_m), total_m]
@@ -458,43 +478,63 @@ func set_overturn_prompt(visible_now: bool) -> void:
 func _build_pause_modal() -> void:
 	_pause_modal = PanelContainer.new()
 	_pause_modal.set_anchors_preset(Control.PRESET_CENTER)
-	_pause_modal.offset_left = -250
-	_pause_modal.offset_right = 250
-	_pause_modal.offset_top = -215
-	_pause_modal.offset_bottom = 215
+	_pause_modal.offset_left = -280
+	_pause_modal.offset_right = 280
+	_pause_modal.offset_top = -235
+	_pause_modal.offset_bottom = 235
 	_pause_modal.visible = false
-	_pause_modal.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, UIThemeHelper.COL_ACCENT, 18, 3))
+	_pause_modal.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, UIThemeHelper.COL_NITRO, 18, 3))
 	_hud_root.add_child(_pause_modal)
 
 	var vbox := VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 10)
 	_pause_modal.add_child(vbox)
 
-	vbox.add_child(UIThemeHelper.make_label("RACE PAUSED", 28, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true))
+	vbox.add_child(UIThemeHelper.make_label("RACE PAUSED", 26, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 	var res_btn := Button.new()
 	res_btn.text = "▶  RESUME RACE"
-	UIThemeHelper.style_button(res_btn, UIThemeHelper.COL_SUCCESS, Vector2(380, 56), 22, true)
+	UIThemeHelper.style_button(res_btn, UIThemeHelper.COL_SUCCESS, Vector2(440, 52), 21, true)
 	res_btn.pressed.connect(func() -> void:
 		_click()
 		set_paused(false)
 	)
 	vbox.add_child(res_btn)
 
+	# Direct 5-Camera Mode Quick-Selector Bar inside Pause!
+	vbox.add_child(UIThemeHelper.make_label("SELECT CAMERA VIEW", 14, UIThemeHelper.COL_NITRO, HORIZONTAL_ALIGNMENT_CENTER))
+	var cam_modes_row := HBoxContainer.new()
+	cam_modes_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cam_modes_row.add_theme_constant_override("separation", 6)
+	var mode_labels := ["CHASE", "CLOSE", "HOOD", "COCKPIT", "CINEMA"]
+	_pause_cam_btns.clear()
+	for idx in range(mode_labels.size()):
+		var mb := Button.new()
+		mb.text = mode_labels[idx]
+		UIThemeHelper.style_button(mb, Color(0.16, 0.24, 0.36), Vector2(84, 42), 13)
+		var cap_idx := idx
+		mb.pressed.connect(func() -> void:
+			_click()
+			camera_preset_selected.emit(cap_idx)
+		)
+		cam_modes_row.add_child(mb)
+		_pause_cam_btns.append(mb)
+	vbox.add_child(cam_modes_row)
+
 	var cam_row := HBoxContainer.new()
 	cam_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	cam_row.add_theme_constant_override("separation", 10)
 	var zoom_in := Button.new()
-	zoom_in.text = "CAM CLOSER (-)"
-	UIThemeHelper.style_button(zoom_in, Color(0.18, 0.38, 0.62), Vector2(185, 48), 17)
+	zoom_in.text = "ZOOM IN (-)"
+	UIThemeHelper.style_button(zoom_in, Color(0.18, 0.36, 0.58), Vector2(215, 42), 15)
 	zoom_in.pressed.connect(func() -> void:
 		_click()
 		camera_zoom_changed.emit(-0.9)
 	)
 	var zoom_out := Button.new()
-	zoom_out.text = "CAM FARTHER (+)"
-	UIThemeHelper.style_button(zoom_out, Color(0.18, 0.38, 0.62), Vector2(185, 48), 17)
+	zoom_out.text = "ZOOM OUT (+)"
+	UIThemeHelper.style_button(zoom_out, Color(0.18, 0.36, 0.58), Vector2(215, 42), 15)
 	zoom_out.pressed.connect(func() -> void:
 		_click()
 		camera_zoom_changed.emit(0.9)
@@ -505,7 +545,7 @@ func _build_pause_modal() -> void:
 
 	var rec_btn := Button.new()
 	rec_btn.text = "RECOVER TO CHECKPOINT"
-	UIThemeHelper.style_button(rec_btn, Color(0.72, 0.38, 0.10), Vector2(380, 52), 19)
+	UIThemeHelper.style_button(rec_btn, Color(0.72, 0.38, 0.10), Vector2(440, 46), 18)
 	rec_btn.pressed.connect(func() -> void:
 		_click()
 		set_paused(false)
@@ -515,7 +555,7 @@ func _build_pause_modal() -> void:
 
 	var rst_btn := Button.new()
 	rst_btn.text = "RESTART STAGE"
-	UIThemeHelper.style_button(rst_btn, Color(0.24, 0.30, 0.40), Vector2(380, 52), 19)
+	UIThemeHelper.style_button(rst_btn, Color(0.24, 0.30, 0.40), Vector2(440, 46), 18)
 	rst_btn.pressed.connect(func() -> void:
 		_click()
 		set_paused(false)
@@ -525,7 +565,7 @@ func _build_pause_modal() -> void:
 
 	var menu_btn := Button.new()
 	menu_btn.text = "EXIT TO MAIN MENU"
-	UIThemeHelper.style_button(menu_btn, Color(0.50, 0.16, 0.18), Vector2(380, 52), 19)
+	UIThemeHelper.style_button(menu_btn, Color(0.50, 0.16, 0.18), Vector2(440, 46), 18)
 	menu_btn.pressed.connect(func() -> void:
 		_click()
 		set_paused(false)
@@ -545,8 +585,8 @@ func set_paused(paused: bool) -> void:
 func _build_victory_modal() -> void:
 	_victory_modal = PanelContainer.new()
 	_victory_modal.set_anchors_preset(Control.PRESET_CENTER)
-	_victory_modal.offset_left = -310
-	_victory_modal.offset_right = 310
+	_victory_modal.offset_left = -315
+	_victory_modal.offset_right = 315
 	_victory_modal.offset_top = -230
 	_victory_modal.offset_bottom = 230
 	_victory_modal.visible = false

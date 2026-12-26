@@ -5,7 +5,8 @@ signal settings_changed()
 signal vehicle_unlocked(vehicle_id: String)
 signal progression_updated()
 
-const SAVE_PATH := "user://mountain_climb_save_v3.json"
+const SAVE_PATH := "user://mountain_climb_save_v4.json"
+const LEGACY_SAVE_PATH := "user://mountain_climb_save_v3.json"
 const INFINITE_CASH := 999999999
 
 var player_name: String = "Sakib"
@@ -13,44 +14,58 @@ var coins: int = INFINITE_CASH
 var infinite_money: bool = true
 var selected_vehicle_id: String = "sakib"
 var is_test_drive: bool = false
+var free_roam_mode: bool = false
 
-# Play Mode:
-# - "campaign": Levels 1..100 progressive 3-star campaign
-# - "freerace": 10 signature open biome maps
+# Play Mode: "campaign" (Levels 1..100), "freerace" (10 Signature World Maps), or "freeroam"
 var play_mode: String = "campaign"
-var selected_campaign_level: int = 1      # 1..100
-var unlocked_campaign_level: int = 100    # All 100 levels accessible + star progression tracked!
-var selected_level_index: int = 0         # Unified active stage index: 0..9 (Free Maps) or 100..199 (Campaign 1..100)
-var selected_weather_override: String = "default" # "default", "clear", "rain", "storm", "snow", "sunset"
+var selected_campaign_level: int = 1
+var unlocked_campaign_level: int = 100
+var selected_level_index: int = 0
+var selected_weather_override: String = "default"
 
-# Pre-unlocked signature God-Tier & starter cars (and with Infinite Money, ALL 12 dealership cars unlock/upgrade in 1 tap!)
 var unlocked_vehicles: Array[String] = [
 	"nasrullah", "mahir", "sakib",
 	"lamborghini", "mclaren", "rolls_royce", "porsche", "bmw",
 	"bugatti", "g63", "jeep", "pickup"
 ]
 
-# Per-vehicle upgrade levels (0..4) for engine, suspension, tires, nitro
 var vehicle_upgrades: Dictionary = {}
-
-# Records keyed by stage key ("camp_1".."camp_100" and "map_0".."map_9")
 var level_records: Dictionary = {}
 
-# High-FPS Android mobile graphics & control settings with Smart Auto-60FPS Adaptive Scaler!
+# v4.0 Complete 11-Option Genuine Engine-Backed Settings Dictionary:
+# 1. graphics_quality: "low" | "medium" | "high" | "ultra" | "auto"
+# 2. resolution_scale: 0.55 .. 1.00 (Viewport.scaling_3d_scale)
+# 3. shadow_quality: 0 (Off) | 1 (Low 512) | 2 (Med 1024) | 3 (High 2048)
+# 4. texture_quality: 0 (Low) | 1 (Medium) | 2 (High) | 3 (Ultra)
+# 5. anti_aliasing: 0 (Off) | 1 (FXAA) | 2 (2x MSAA) | 3 (4x MSAA)
+# 6. motion_blur: bool (Radial velocity speed & nitro motion blur shader)
+# 7. target_fps: 30 | 60 | 90 | 120 (Engine.max_fps)
+# 8. sound_volume: 0.0 .. 1.0 (AudioServer "SFX" bus)
+# 9. music_volume: 0.0 .. 1.0 (AudioServer "Music" bus)
+# 10. camera_distance_preset: 0 (Chase) | 1 (Close) | 2 (Hood) | 3 (Cockpit) | 4 (Cinematic)
+# 11. steering_sensitivity: 0.60 .. 1.40
 var settings: Dictionary = {
-	"graphics_quality": "auto",   # "turbo" (0.55x Max FPS), "auto" (Smart 60 FPS Adaptive), "medium" (0.72x), "high" (0.90x Ultra)
-	"auto_fps_boost": true,
-	"target_fps": 120,
-	"shadows_enabled": false,     # Off by default on mobile (uses ultra-fast 3D car contact shadows!) — toggleable in Settings
-	"show_fps": true,
-	"camera_distance_preset": 1,
+	"graphics_quality": "high",
+	"resolution_scale": 0.82,
+	"shadow_quality": 2,
+	"shadows_enabled": true,
+	"texture_quality": 2,
+	"anti_aliasing": 1,
+	"motion_blur": true,
+	"target_fps": 60,
+	"sound_volume": 0.86,
+	"music_volume": 0.74,
+	"master_volume": 0.86,
+	"mute_audio": false,
+	"camera_distance_preset": 0,
 	"camera_zoom_offset": 0.0,
 	"steering_sensitivity": 0.95,
-	"master_volume": 0.84,
-	"mute_audio": false,
+	"auto_fps_boost": true,
+	"show_fps": true,
 }
 
 var boot_direct_to_play: bool = false
+var _applying_settings: bool = false
 
 
 func _ready() -> void:
@@ -76,28 +91,42 @@ func get_coins_display_text() -> String:
 
 
 func apply_runtime_settings() -> void:
-	var fps: int = int(settings.get("target_fps", 120))
-	Engine.max_fps = 0 if fps >= 120 else clampi(fps, 60, 120)
+	if _applying_settings:
+		return
+	_applying_settings = true
+	var fps: int = int(settings.get("target_fps", 60))
+	Engine.max_fps = 0 if fps >= 120 else clampi(fps, 30, 120)
 	Engine.physics_ticks_per_second = 60
+
+	var shadow_q: int = clampi(int(settings.get("shadow_quality", 2)), 0, 3)
+	settings["shadows_enabled"] = (shadow_q > 0)
+	var atlas_sizes: Array[int] = [512, 512, 1024, 2048]
+	RenderingServer.directional_shadow_atlas_set_size(atlas_sizes[shadow_q], true)
 
 	var vp := get_viewport()
 	if vp != null:
-		var q := String(settings.get("graphics_quality", "auto"))
-		match q:
-			"turbo", "low":
-				vp.scaling_3d_scale = 0.56
+		var res_scale: float = clampf(float(settings.get("resolution_scale", 0.82)), 0.50, 1.00)
+		vp.scaling_3d_scale = res_scale
+
+		var aa_mode: int = clampi(int(settings.get("anti_aliasing", 1)), 0, 3)
+		match aa_mode:
+			0:
 				vp.msaa_3d = Viewport.MSAA_DISABLED
-			"medium":
-				vp.scaling_3d_scale = 0.72
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			1:
 				vp.msaa_3d = Viewport.MSAA_DISABLED
-			"high":
-				vp.scaling_3d_scale = 0.90
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			2:
 				vp.msaa_3d = Viewport.MSAA_2X
-			_: # "auto" starts crisp & fast at 0.68x and adapts dynamically to lock 45-60+ FPS on ANY phone!
-				vp.scaling_3d_scale = 0.68
-				vp.msaa_3d = Viewport.MSAA_DISABLED
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			3:
+				vp.msaa_3d = Viewport.MSAA_4X
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+
+		vp.use_occlusion_culling = not (String(settings.get("graphics_quality", "high")) in ["low", "turbo"])
 
 	settings_changed.emit()
+	_applying_settings = false
 
 
 func set_player_name(new_name: String) -> void:
@@ -202,17 +231,16 @@ func purchase_upgrade(vehicle_id: String, category: String) -> bool:
 	return true
 
 
-# Stage index encoding so Campaign (1..100) and 10 Free-Play Maps (0..9) work seamlessly across Solo & Online Multiplayer:
-# - stage_id 0..9   => Free-Play Biome Map 0..9
-# - stage_id 100..199 => Campaign Level 1..100 (stage_id = 99 + campaign_level)
 func select_campaign_stage(campaign_lvl_1_to_100: int) -> void:
 	play_mode = "campaign"
+	free_roam_mode = false
 	selected_campaign_level = clampi(campaign_lvl_1_to_100, 1, 100)
 	selected_level_index = 99 + selected_campaign_level
 
 
-func select_biome_map(map_idx_0_to_9: int) -> void:
-	play_mode = "freerace"
+func select_biome_map(map_idx_0_to_9: int, explore_free_roam: bool = false) -> void:
+	play_mode = "freeroam" if explore_free_roam else "freerace"
+	free_roam_mode = explore_free_roam
 	selected_level_index = clampi(map_idx_0_to_9, 0, 9)
 
 
@@ -245,7 +273,6 @@ func record_level_completion(stage_id: int, score: int, elapsed_sec: float, star
 			newly_unlocked_level = true
 
 	add_coins(bonus_coins)
-
 	if is_test_drive:
 		is_test_drive = false
 
@@ -292,33 +319,64 @@ func get_completed_campaign_count() -> int:
 
 func update_setting(key: String, value: Variant) -> void:
 	settings[key] = value
-	if key == "graphics_quality":
+	if key == "master_volume":
+		settings["sound_volume"] = clampf(float(value), 0.0, 1.0)
+	elif key == "sound_volume":
+		settings["master_volume"] = clampf(float(value), 0.0, 1.0)
+	elif key == "shadows_enabled":
+		settings["shadow_quality"] = 2 if bool(value) else 0
+	elif key == "graphics_quality":
 		match String(value):
 			"turbo", "low":
-				settings["shadows_enabled"] = false
+				settings["resolution_scale"] = 0.58
+				settings["shadow_quality"] = 0
+				settings["texture_quality"] = 0
+				settings["anti_aliasing"] = 0
+				settings["motion_blur"] = false
 				settings["auto_fps_boost"] = false
-			"auto":
-				settings["shadows_enabled"] = false
-				settings["auto_fps_boost"] = true
 			"medium":
-				settings["shadows_enabled"] = false
+				settings["resolution_scale"] = 0.74
+				settings["shadow_quality"] = 1
+				settings["texture_quality"] = 1
+				settings["anti_aliasing"] = 1
+				settings["motion_blur"] = false
 				settings["auto_fps_boost"] = false
 			"high":
-				settings["shadows_enabled"] = true
+				settings["resolution_scale"] = 0.85
+				settings["shadow_quality"] = 2
+				settings["texture_quality"] = 2
+				settings["anti_aliasing"] = 1
+				settings["motion_blur"] = true
 				settings["auto_fps_boost"] = false
+			"ultra":
+				settings["resolution_scale"] = 1.00
+				settings["shadow_quality"] = 3
+				settings["texture_quality"] = 3
+				settings["anti_aliasing"] = 2
+				settings["motion_blur"] = true
+				settings["auto_fps_boost"] = false
+			_: # "auto"
+				settings["resolution_scale"] = 0.78
+				settings["shadow_quality"] = 1
+				settings["texture_quality"] = 2
+				settings["anti_aliasing"] = 1
+				settings["motion_blur"] = true
+				settings["auto_fps_boost"] = true
+
 	apply_runtime_settings()
 	save_game()
 
 
 func save_game() -> void:
 	var payload := {
-		"version": 3,
+		"version": 4,
 		"player_name": player_name,
 		"coins": INFINITE_CASH if infinite_money else coins,
 		"infinite_money": infinite_money,
 		"selected_vehicle_id": selected_vehicle_id,
 		"unlocked_vehicles": unlocked_vehicles,
 		"play_mode": play_mode,
+		"free_roam_mode": free_roam_mode,
 		"selected_campaign_level": selected_campaign_level,
 		"unlocked_campaign_level": unlocked_campaign_level,
 		"selected_level_index": selected_level_index,
@@ -334,9 +392,10 @@ func save_game() -> void:
 
 
 func load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+	var path_to_read := SAVE_PATH if FileAccess.file_exists(SAVE_PATH) else (LEGACY_SAVE_PATH if FileAccess.file_exists(LEGACY_SAVE_PATH) else "")
+	if path_to_read.is_empty():
 		return
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	var file := FileAccess.open(path_to_read, FileAccess.READ)
 	if file == null:
 		return
 	var raw := file.get_as_text()
@@ -355,6 +414,7 @@ func load_game() -> void:
 			unlocked_vehicles.append(String(item))
 	selected_vehicle_id = String(data.get("selected_vehicle_id", "sakib"))
 	play_mode = String(data.get("play_mode", "campaign"))
+	free_roam_mode = bool(data.get("free_roam_mode", false))
 	selected_campaign_level = clampi(int(data.get("selected_campaign_level", 1)), 1, 100)
 	unlocked_campaign_level = 100
 	selected_level_index = int(data.get("selected_level_index", 100))

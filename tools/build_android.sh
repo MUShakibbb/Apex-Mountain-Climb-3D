@@ -35,6 +35,13 @@ export/android/debug_keystore_user = "androiddebugkey"
 export/android/debug_keystore_pass = "android"
 EOF
 
+export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="${PROJECT_DIR}/keystore/debug.keystore"
+export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
+export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
+export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="${PROJECT_DIR}/keystore/release.keystore"
+export GODOT_ANDROID_KEYSTORE_RELEASE_USER="apexmountain"
+export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="${REL_PASS}"
+
 echo "==> Importing project resources..."
 "${GODOT_BIN}" --headless --path "${PROJECT_DIR}" --import
 
@@ -51,7 +58,8 @@ echo "==> Verifying APK signatures and ARM64 native packaging..."
 for APK in "${PROJECT_DIR}/builds/MountainClimbRacing3D-arm64-debug.apk" "${PROJECT_DIR}/builds/MountainClimbRacing3D-arm64-release.apk"; do
   echo "--- Inspecting $(basename "${APK}") ---"
   ls -lh "${APK}"
-  "${APKSIGNER}" verify --verbose "${APK}" | head -n 12
+  stat -c "Exact bytes: %s" "${APK}"
+  "${APKSIGNER}" verify --verbose --print-certs "${APK}" | head -n 18
   "${AAPT2}" dump badging "${APK}" | grep -E "package:|sdkVersion:|targetSdkVersion:|application-label:|native-code:|screen"
 done
 

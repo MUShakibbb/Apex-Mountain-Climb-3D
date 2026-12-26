@@ -1,8 +1,8 @@
 class_name WeatherSystem
 extends Node3D
 
-# Dynamic 60+ FPS 3D Mountain Weather Controller (v3.0):
-# Soft radial snowflakes & sleek rain streaks (ZERO BoxMesh cubes!), sunset, and storm lightning!
+# v4.0 Dynamic 60+ FPS 3D Racing Weather & Day/Night Atmosphere Controller:
+# Supports "clear", "sunset", "rain", "storm", "snow", and "night_clear" (Tokyo Night / Industrial City)!
 
 var weather_mode: String = "clear"
 var follow_camera: Camera3D
@@ -37,6 +37,10 @@ func set_particles_enabled(enabled: bool) -> void:
 		_precip_particles.visible = enabled
 
 
+func is_dark_condition() -> bool:
+	return weather_mode in ["night_clear", "storm", "rain"]
+
+
 func _apply_atmosphere_preset(env_cfg: Dictionary) -> void:
 	if world_env == null or world_env.environment == null:
 		return
@@ -44,26 +48,38 @@ func _apply_atmosphere_preset(env_cfg: Dictionary) -> void:
 	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
 
 	match weather_mode:
+		"night_clear":
+			if sky_mat != null:
+				sky_mat.sky_top_color = env_cfg.get("sky_top", Color(0.02, 0.03, 0.09))
+				sky_mat.sky_horizon_color = env_cfg.get("sky_horizon", Color(0.10, 0.08, 0.22))
+				sky_mat.ground_horizon_color = env_cfg.get("ground_horizon", Color(0.05, 0.05, 0.10))
+			env.ambient_light_color = Color(0.28, 0.34, 0.52)
+			env.ambient_light_energy = 0.55
+			env.fog_light_color = env_cfg.get("fog_color", Color(0.09, 0.07, 0.18))
+			env.fog_density = float(env_cfg.get("fog_density", 0.0011))
+			if sun_light != null:
+				sun_light.light_color = env_cfg.get("sun_color", Color(0.56, 0.70, 0.98))
+				sun_light.light_energy = float(env_cfg.get("sun_energy", 0.45))
 		"rain":
 			if sky_mat != null:
 				sky_mat.sky_top_color = Color(0.18, 0.25, 0.36)
 				sky_mat.sky_horizon_color = Color(0.48, 0.56, 0.64)
 				sky_mat.ground_horizon_color = Color(0.24, 0.28, 0.30)
 			env.fog_light_color = Color(0.46, 0.53, 0.60)
-			env.fog_density = 0.0022
+			env.fog_density = 0.0020
 			if sun_light != null:
 				sun_light.light_color = Color(0.84, 0.90, 0.96)
-				sun_light.light_energy = 1.02
+				sun_light.light_energy = 1.04
 		"storm":
 			if sky_mat != null:
 				sky_mat.sky_top_color = Color(0.08, 0.11, 0.18)
 				sky_mat.sky_horizon_color = Color(0.26, 0.32, 0.40)
 				sky_mat.ground_horizon_color = Color(0.14, 0.17, 0.20)
 			env.fog_light_color = Color(0.25, 0.30, 0.37)
-			env.fog_density = 0.0030
+			env.fog_density = 0.0028
 			if sun_light != null:
 				sun_light.light_color = Color(0.76, 0.84, 0.95)
-				sun_light.light_energy = 0.86
+				sun_light.light_energy = 0.82
 			_lightning_timer = 4.5
 		"snow":
 			if sky_mat != null:
@@ -71,28 +87,28 @@ func _apply_atmosphere_preset(env_cfg: Dictionary) -> void:
 				sky_mat.sky_horizon_color = Color(0.78, 0.86, 0.95)
 				sky_mat.ground_horizon_color = Color(0.58, 0.64, 0.72)
 			env.fog_light_color = Color(0.78, 0.85, 0.94)
-			env.fog_density = 0.0020
+			env.fog_density = 0.0018
 			if sun_light != null:
 				sun_light.light_color = Color(0.96, 0.97, 1.0)
-				sun_light.light_energy = 1.26
+				sun_light.light_energy = 1.28
 		"sunset":
 			if sky_mat != null:
 				sky_mat.sky_top_color = env_cfg.get("sky_top", Color(0.16, 0.18, 0.44))
 				sky_mat.sky_horizon_color = env_cfg.get("sky_horizon", Color(0.98, 0.50, 0.22))
 				sky_mat.ground_horizon_color = env_cfg.get("ground_horizon", Color(0.36, 0.22, 0.18))
 			env.fog_light_color = env_cfg.get("fog_color", Color(0.88, 0.52, 0.32))
-			env.fog_density = 0.0014
+			env.fog_density = float(env_cfg.get("fog_density", 0.0012))
 			if sun_light != null:
-				sun_light.light_color = env_cfg.get("sun_color", Color(1.0, 0.72, 0.42))
-				sun_light.light_energy = 1.36
-				sun_light.rotation_degrees.x = -22.0
+				sun_light.light_color = env_cfg.get("sun_color", Color(1.0, 0.76, 0.44))
+				sun_light.light_energy = 1.40
+				sun_light.rotation_degrees.x = -23.0
 		_:
 			if sky_mat != null:
-				sky_mat.sky_top_color = env_cfg.get("sky_top", Color(0.14, 0.42, 0.80))
-				sky_mat.sky_horizon_color = env_cfg.get("sky_horizon", Color(0.66, 0.83, 0.96))
+				sky_mat.sky_top_color = env_cfg.get("sky_top", Color(0.12, 0.42, 0.84))
+				sky_mat.sky_horizon_color = env_cfg.get("sky_horizon", Color(0.66, 0.84, 0.97))
 				sky_mat.ground_horizon_color = env_cfg.get("ground_horizon", Color(0.32, 0.38, 0.34))
-			env.fog_light_color = env_cfg.get("fog_color", Color(0.64, 0.78, 0.90))
-			env.fog_density = float(env_cfg.get("fog_density", 0.0011))
+			env.fog_light_color = env_cfg.get("fog_color", Color(0.66, 0.80, 0.92))
+			env.fog_density = float(env_cfg.get("fog_density", 0.0009))
 
 	if sun_light != null:
 		_base_sun_energy = sun_light.light_energy
@@ -106,8 +122,8 @@ func _build_precipitation_emitter() -> void:
 
 	var q_mult := 0.8
 	if GameState != null:
-		var q := String(GameState.settings.get("graphics_quality", "auto"))
-		q_mult = 0.45 if q in ["turbo", "low"] else (1.15 if q == "high" else 0.75)
+		var q := String(GameState.settings.get("graphics_quality", "high"))
+		q_mult = 0.45 if q in ["turbo", "low"] else (1.15 if q in ["high", "ultra"] else 0.75)
 
 	_precip_particles = CPUParticles3D.new()
 	_precip_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -126,7 +142,7 @@ func _build_precipitation_emitter() -> void:
 		flake.material = fmat
 
 		_precip_particles.mesh = flake
-		_precip_particles.amount = maxi(35, int(75.0 * q_mult))
+		_precip_particles.amount = maxi(35, int(80.0 * q_mult))
 		_precip_particles.lifetime = 2.2
 		_precip_particles.direction = Vector3(0.45, -1.0, -0.30).normalized()
 		_precip_particles.spread = 24.0
@@ -135,16 +151,16 @@ func _build_precipitation_emitter() -> void:
 		_precip_particles.initial_velocity_max = 5.4
 	else:
 		var streak := QuadMesh.new()
-		streak.size = Vector2(0.035, 0.72)
+		streak.size = Vector2(0.035, 0.75)
 		var rmat := StandardMaterial3D.new()
-		rmat.albedo_color = Color(0.76, 0.88, 0.99, 0.48 if weather_mode == "rain" else 0.62)
+		rmat.albedo_color = Color(0.76, 0.88, 0.99, 0.50 if weather_mode == "rain" else 0.64)
 		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		rmat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 		streak.material = rmat
 
 		_precip_particles.mesh = streak
-		var base_amt := 75.0 if weather_mode == "rain" else 105.0
+		var base_amt := 80.0 if weather_mode == "rain" else 110.0
 		_precip_particles.amount = maxi(38, int(base_amt * q_mult))
 		_precip_particles.lifetime = 0.70
 		_precip_particles.direction = Vector3(0.15, -1.0, -0.15).normalized()
@@ -188,5 +204,7 @@ func get_wetness_amount() -> float:
 	if weather_mode == "storm":
 		return 0.95
 	elif weather_mode == "rain":
-		return 0.78
+		return 0.80
+	elif weather_mode == "night_clear":
+		return 0.35 # Subtle night street sheen for neon skyscraper reflections!
 	return 0.0
