@@ -1,0 +1,603 @@
+class_name HUDController
+extends CanvasLayer
+
+signal recover_requested()
+signal camera_cycle_requested()
+signal camera_zoom_changed(delta_zoom: float)
+signal restart_requested()
+signal main_menu_requested()
+signal next_level_requested()
+signal garage_requested()
+
+var touch_throttle: float = 0.0
+var touch_brake: float = 0.0
+var touch_steer: float = 0.0
+var touch_handbrake: float = 0.0
+
+var qa_override_active: bool = false
+var qa_throttle: float = 0.0
+var qa_brake: float = 0.0
+var qa_steer: float = 0.0
+var qa_handbrake: float = 0.0
+
+var _hud_root: Control
+var _speedo: SpeedometerWidget
+var _dist_lbl: Label
+var _alt_lbl: Label
+var _fps_ping_lbl: Label
+var _mp_rank_lbl: Label
+var _progress_bar: ProgressBar
+var _coins_lbl: Label
+var _score_lbl: Label
+var _toast_lbl: Label
+var _countdown_lbl: Label
+var _toast_timer: float = 0.0
+
+var _pad_left: PanelContainer
+var _pad_right: PanelContainer
+var _pad_brake: PanelContainer
+var _pad_handbrake: PanelContainer
+var _pad_gas: PanelContainer
+
+var _active_touches: Dictionary = {}
+var _mouse_down: bool = false
+var _mouse_pos: Vector2 = Vector2.ZERO
+
+var _overturn_banner: PanelContainer
+var _pause_modal: PanelContainer
+var _victory_modal: PanelContainer
+var _victory_title_lbl: Label
+var _victory_details_lbl: Label
+var _victory_stars_lbl: Label
+var _next_lvl_btn: Button
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_hud()
+
+
+func _build_hud() -> void:
+	_hud_root = Control.new()
+	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_root.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(_hud_root)
+
+	# 1. LARGE TOP TELEMETRY BAR
+	var top_margin := MarginContainer.new()
+	top_margin.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_margin.add_theme_constant_override("margin_left", 20)
+	top_margin.add_theme_constant_override("margin_right", 20)
+	top_margin.add_theme_constant_override("margin_top", 12)
+	_hud_root.add_child(top_margin)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
+	top_margin.add_child(top_row)
+
+	var dist_card := PanelContainer.new()
+	dist_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.16), 12, 2))
+	var dist_v := VBoxContainer.new()
+	dist_v.add_theme_constant_override("separation", 1)
+	_dist_lbl = UIThemeHelper.make_label("0 / 600 m", 20, Color.WHITE)
+	_alt_lbl = UIThemeHelper.make_label("ALT +0m  •  00:00", 16, UIThemeHelper.COL_MUTED)
+	dist_v.add_child(_dist_lbl)
+	dist_v.add_child(_alt_lbl)
+	dist_card.add_child(dist_v)
+	top_row.add_child(dist_card)
+
+	# Summit Progress + Live Multiplayer Position & FPS
+	var prog_card := PanelContainer.new()
+	prog_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prog_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.16), 12, 2))
+	var prog_v := VBoxContainer.new()
+	prog_v.add_theme_constant_override("separation", 4)
+	var prog_hdr := HBoxContainer.new()
+	_mp_rank_lbl = UIThemeHelper.make_label("SOLO CLIMB", 16, Color(0.25, 0.90, 1.0))
+	_mp_rank_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fps_ping_lbl = UIThemeHelper.make_label("60 FPS", 16, UIThemeHelper.COL_SUCCESS, HORIZONTAL_ALIGNMENT_RIGHT)
+	prog_hdr.add_child(_mp_rank_lbl)
+	prog_hdr.add_child(_fps_ping_lbl)
+	_progress_bar = UIThemeHelper.make_stat_bar(0.0, UIThemeHelper.COL_SUCCESS)
+	_progress_bar.custom_minimum_size = Vector2(160, 16)
+	prog_v.add_child(prog_hdr)
+	prog_v.add_child(_progress_bar)
+	prog_card.add_child(prog_v)
+	top_row.add_child(prog_card)
+
+	var score_card := PanelContainer.new()
+	score_card.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, Color(1, 1, 1, 0.16), 12, 2))
+	var score_v := VBoxContainer.new()
+	score_v.add_theme_constant_override("separation", 1)
+	_coins_lbl = UIThemeHelper.make_label("🪙 500", 20, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_score_lbl = UIThemeHelper.make_label("PTS 0", 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	score_v.add_child(_coins_lbl)
+	score_v.add_child(_score_lbl)
+	score_card.add_child(score_v)
+	top_row.add_child(score_card)
+
+	var cam_btn := Button.new()
+	cam_btn.text = "◎ CAM"
+	UIThemeHelper.style_button(cam_btn, Color(0.18, 0.38, 0.60), Vector2(106, 60), 20)
+	cam_btn.pressed.connect(func() -> void:
+		_click()
+		camera_cycle_requested.emit()
+	)
+	top_row.add_child(cam_btn)
+
+	var rec_btn := Button.new()
+	rec_btn.text = "↺ RESET"
+	UIThemeHelper.style_button(rec_btn, Color(0.72, 0.38, 0.12), Vector2(116, 60), 20)
+	rec_btn.pressed.connect(func() -> void:
+		_click()
+		recover_requested.emit()
+	)
+	top_row.add_child(rec_btn)
+
+	var pause_btn := Button.new()
+	pause_btn.text = "❚❚"
+	UIThemeHelper.style_button(pause_btn, Color(0.24, 0.28, 0.36), Vector2(68, 60), 23)
+	pause_btn.pressed.connect(func() -> void:
+		_click()
+		set_paused(true)
+	)
+	top_row.add_child(pause_btn)
+
+	# 2. BOLD CENTER TOAST, RACE COUNTDOWN & OVERTURN PROMPT
+	_toast_lbl = UIThemeHelper.make_label("", 26, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_toast_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_toast_lbl.offset_top = 86
+	_toast_lbl.offset_bottom = 132
+	_toast_lbl.visible = false
+	_hud_root.add_child(_toast_lbl)
+
+	_countdown_lbl = UIThemeHelper.make_label("", 56, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	_countdown_lbl.set_anchors_preset(Control.PRESET_CENTER)
+	_countdown_lbl.offset_left = -260
+	_countdown_lbl.offset_right = 260
+	_countdown_lbl.offset_top = -50
+	_countdown_lbl.offset_bottom = 50
+	_countdown_lbl.visible = false
+	_hud_root.add_child(_countdown_lbl)
+
+	_overturn_banner = PanelContainer.new()
+	_overturn_banner.set_anchors_preset(Control.PRESET_CENTER)
+	_overturn_banner.offset_left = -230
+	_overturn_banner.offset_right = 230
+	_overturn_banner.offset_top = -75
+	_overturn_banner.offset_bottom = 65
+	_overturn_banner.visible = false
+	_overturn_banner.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(Color(0.26, 0.06, 0.06, 0.94), UIThemeHelper.COL_DANGER, 18, 3))
+	var ov_v := VBoxContainer.new()
+	ov_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	ov_v.add_theme_constant_override("separation", 12)
+	ov_v.add_child(UIThemeHelper.make_label("⚠ VEHICLE OVERTURNED!", 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER))
+	var ov_btn := Button.new()
+	ov_btn.text = "↺  TAP TO RECOVER"
+	UIThemeHelper.style_button(ov_btn, UIThemeHelper.COL_ACCENT, Vector2(320, 58), 23)
+	ov_btn.pressed.connect(func() -> void:
+		_click()
+		recover_requested.emit()
+	)
+	ov_v.add_child(ov_btn)
+	_overturn_banner.add_child(ov_v)
+	_hud_root.add_child(_overturn_banner)
+
+	# 3. LARGE ERGONOMIC BOTTOM SMARTPHONE CONTROLS
+	var bot_margin := MarginContainer.new()
+	bot_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bot_margin.offset_top = -205
+	bot_margin.add_theme_constant_override("margin_left", 22)
+	bot_margin.add_theme_constant_override("margin_right", 22)
+	bot_margin.add_theme_constant_override("margin_bottom", 18)
+	_hud_root.add_child(bot_margin)
+
+	var bot_row := HBoxContainer.new()
+	bot_row.add_theme_constant_override("separation", 14)
+	bot_margin.add_child(bot_row)
+
+	var steer_row := HBoxContainer.new()
+	steer_row.size_flags_vertical = Control.SIZE_SHRINK_END
+	steer_row.add_theme_constant_override("separation", 16)
+	_pad_left = _make_touch_pad("◀\nLEFT", Vector2(152, 136), Color(0.14, 0.21, 0.30, 0.84), 24)
+	_pad_right = _make_touch_pad("▶\nRIGHT", Vector2(152, 136), Color(0.14, 0.21, 0.30, 0.84), 24)
+	steer_row.add_child(_pad_left)
+	steer_row.add_child(_pad_right)
+	bot_row.add_child(steer_row)
+
+	var center_spacer := CenterContainer.new()
+	center_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_spacer.size_flags_vertical = Control.SIZE_SHRINK_END
+	_speedo = SpeedometerWidget.new()
+	center_spacer.add_child(_speedo)
+	bot_row.add_child(center_spacer)
+
+	var pedals_row := HBoxContainer.new()
+	pedals_row.size_flags_vertical = Control.SIZE_SHRINK_END
+	pedals_row.add_theme_constant_override("separation", 14)
+	_pad_handbrake = _make_touch_pad("(P)\nDRIFT", Vector2(112, 118), Color(0.50, 0.28, 0.10, 0.86), 21)
+	_pad_brake = _make_touch_pad("▼\nBRAKE", Vector2(140, 136), Color(0.60, 0.14, 0.14, 0.86), 23)
+	_pad_gas = _make_touch_pad("▲\nGAS", Vector2(154, 168), Color(0.14, 0.56, 0.28, 0.88), 26)
+	pedals_row.add_child(_pad_handbrake)
+	pedals_row.add_child(_pad_brake)
+	pedals_row.add_child(_pad_gas)
+	bot_row.add_child(pedals_row)
+
+	_build_pause_modal()
+	_build_victory_modal()
+
+
+func _make_touch_pad(title: String, min_sz: Vector2, bg_col: Color, font_sz: int) -> PanelContainer:
+	var pad := PanelContainer.new()
+	pad.custom_minimum_size = min_sz
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.set_meta("base_color", bg_col)
+	pad.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(bg_col, Color(1, 1, 1, 0.32), 16, 2))
+	var lbl := UIThemeHelper.make_label(title, font_sz, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pad.add_child(lbl)
+	return pad
+
+
+func _set_pad_visual_pressed(pad: PanelContainer, pressed: bool) -> void:
+	if pad == null:
+		return
+	var base: Color = pad.get_meta("base_color")
+	var style: StyleBoxFlat = pad.get_theme_stylebox("panel") as StyleBoxFlat
+	if style != null:
+		style.bg_color = base.lightened(0.28) if pressed else base
+		style.border_color = UIThemeHelper.COL_ACCENT_GOLD if pressed else Color(1, 1, 1, 0.32)
+
+
+func _input(event: InputEvent) -> void:
+	if get_tree().paused or (_victory_modal != null and _victory_modal.visible):
+		_active_touches.clear()
+		_mouse_down = false
+		_recompute_touch_axes()
+		return
+
+	var inv_canvas := _hud_root.get_global_transform_with_canvas().affine_inverse()
+
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			_active_touches[st.index] = inv_canvas * st.position
+		else:
+			_active_touches.erase(st.index)
+		_recompute_touch_axes()
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		_active_touches[sd.index] = inv_canvas * sd.position
+		_recompute_touch_axes()
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_mouse_down = mb.pressed
+			_mouse_pos = inv_canvas * mb.position
+			_recompute_touch_axes()
+	elif event is InputEventMouseMotion and _mouse_down:
+		var mm := event as InputEventMouseMotion
+		_mouse_pos = inv_canvas * mm.position
+		_recompute_touch_axes()
+
+
+func _recompute_touch_axes() -> void:
+	var hit_left := false
+	var hit_right := false
+	var hit_brake := false
+	var hit_hb := false
+	var hit_gas := false
+
+	var r_left := _pad_left.get_global_rect().grow(12.0)
+	var r_right := _pad_right.get_global_rect().grow(12.0)
+	var r_brake := _pad_brake.get_global_rect().grow(12.0)
+	var r_hb := _pad_handbrake.get_global_rect().grow(12.0)
+	var r_gas := _pad_gas.get_global_rect().grow(12.0)
+
+	var points: Array[Vector2] = []
+	for k in _active_touches.keys():
+		points.append(_active_touches[k])
+	if _mouse_down and _active_touches.is_empty():
+		points.append(_mouse_pos)
+
+	for p in points:
+		if r_left.has_point(p):
+			hit_left = true
+		if r_right.has_point(p):
+			hit_right = true
+		if r_brake.has_point(p):
+			hit_brake = true
+		if r_hb.has_point(p):
+			hit_hb = true
+		if r_gas.has_point(p):
+			hit_gas = true
+
+	touch_steer = (-1.0 if hit_left else 0.0) + (1.0 if hit_right else 0.0)
+	touch_brake = 1.0 if hit_brake else 0.0
+	touch_handbrake = 1.0 if hit_hb else 0.0
+	touch_throttle = 1.0 if hit_gas else 0.0
+
+	_set_pad_visual_pressed(_pad_left, hit_left)
+	_set_pad_visual_pressed(_pad_right, hit_right)
+	_set_pad_visual_pressed(_pad_brake, hit_brake)
+	_set_pad_visual_pressed(_pad_handbrake, hit_hb)
+	_set_pad_visual_pressed(_pad_gas, hit_gas)
+
+
+func get_combined_inputs() -> Dictionary:
+	if qa_override_active:
+		return {
+			"throttle": qa_throttle,
+			"brake": qa_brake,
+			"steer": qa_steer,
+			"handbrake": qa_handbrake,
+		}
+
+	var k_gas := Input.get_action_strength("throttle")
+	var k_brk := Input.get_action_strength("brake")
+	var k_steer := Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left")
+	var k_hb := Input.get_action_strength("handbrake")
+
+	return {
+		"throttle": clampf(maxf(touch_throttle, k_gas), 0.0, 1.0),
+		"brake": clampf(maxf(touch_brake, k_brk), 0.0, 1.0),
+		"steer": clampf(touch_steer if absf(touch_steer) > 0.05 else k_steer, -1.0, 1.0),
+		"handbrake": clampf(maxf(touch_handbrake, k_hb), 0.0, 1.0),
+	}
+
+
+func _process(delta: float) -> void:
+	if _toast_timer > 0.0:
+		_toast_timer -= delta
+		if _toast_timer <= 0.0 and _toast_lbl != null:
+			_toast_lbl.visible = false
+
+	if Input.is_action_just_pressed("recover") and not get_tree().paused:
+		recover_requested.emit()
+	if Input.is_action_just_pressed("camera_cycle") and not get_tree().paused:
+		camera_cycle_requested.emit()
+
+
+func set_countdown_banner(txt: String) -> void:
+	if _countdown_lbl != null:
+		_countdown_lbl.text = txt
+		_countdown_lbl.visible = not txt.is_empty()
+
+
+func update_hud(vehicle: OffroadVehicle, progress_info: Dictionary, elapsed_sec: float, score: int, total_coins: int, mp_rank_text: String = "") -> void:
+	if vehicle != null and _speedo != null:
+		var redline := maxf(2000.0, float(vehicle.spec.get("redline_rpm", 6500.0)))
+		var idle := float(vehicle.spec.get("idle_rpm", 900.0))
+		var rpm_norm := (vehicle.engine_rpm - idle) / maxf(500.0, redline - idle)
+		_speedo.update_telemetry(
+			vehicle.speed_kmh,
+			rpm_norm,
+			vehicle.get_gear_label(),
+			vehicle.slope_deg,
+			vehicle.max_wheel_slip > 0.36,
+			vehicle.is_in_mud,
+			vehicle.is_in_water,
+			vehicle.water_depth_m,
+			vehicle.is_airborne
+		)
+
+	var dist_m := int(round(float(progress_info.get("distance_m", 0.0))))
+	var total_m := int(round(float(progress_info.get("total_m", 600.0)) * 0.965))
+	var alt_m := int(round(float(progress_info.get("altitude_m", 0.0))))
+	var prog := float(progress_info.get("progress", 0.0)) * 100.0
+
+	_dist_lbl.text = "%d / %d m" % [mini(dist_m, total_m), total_m]
+	var mins := int(elapsed_sec) / 60
+	var secs := fmod(elapsed_sec, 60.0)
+	_alt_lbl.text = "ALT %+dm  •  %02d:%04.1f" % [alt_m, mins, secs]
+	_progress_bar.value = prog
+	_coins_lbl.text = "🪙 %d" % total_coins
+	_score_lbl.text = "PTS %d" % score
+
+	if not mp_rank_text.is_empty():
+		_mp_rank_lbl.text = mp_rank_text
+	else:
+		_mp_rank_lbl.text = "%s" % (String(vehicle.spec.get("name", "SOLO")) if vehicle != null else "SOLO")
+
+	var show_fps := bool(GameState.settings.get("show_fps", true)) if GameState != null else true
+	if show_fps:
+		var fps := Engine.get_frames_per_second()
+		if MultiplayerManager != null and MultiplayerManager.is_multiplayer_active() and MultiplayerManager.ping_ms > 0:
+			_fps_ping_lbl.text = "%d FPS • %dms" % [fps, MultiplayerManager.ping_ms]
+		else:
+			_fps_ping_lbl.text = "%d FPS" % fps
+	else:
+		_fps_ping_lbl.text = "SUMMIT ▶"
+
+
+func show_toast(msg: String, duration: float = 2.4) -> void:
+	if _toast_lbl == null:
+		return
+	_toast_lbl.text = msg
+	_toast_lbl.visible = true
+	_toast_timer = duration
+
+
+func set_overturn_prompt(visible_now: bool) -> void:
+	if _overturn_banner != null:
+		_overturn_banner.visible = visible_now
+
+
+func _build_pause_modal() -> void:
+	_pause_modal = PanelContainer.new()
+	_pause_modal.set_anchors_preset(Control.PRESET_CENTER)
+	_pause_modal.offset_left = -245
+	_pause_modal.offset_right = 245
+	_pause_modal.offset_top = -210
+	_pause_modal.offset_bottom = 210
+	_pause_modal.visible = false
+	_pause_modal.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, UIThemeHelper.COL_ACCENT, 18, 3))
+	_hud_root.add_child(_pause_modal)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 12)
+	_pause_modal.add_child(vbox)
+
+	vbox.add_child(UIThemeHelper.make_label("RACE PAUSED", 28, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER))
+
+	var res_btn := Button.new()
+	res_btn.text = "▶   RESUME RACE"
+	UIThemeHelper.style_button(res_btn, UIThemeHelper.COL_SUCCESS, Vector2(380, 58), 23)
+	res_btn.pressed.connect(func() -> void:
+		_click()
+		set_paused(false)
+	)
+	vbox.add_child(res_btn)
+
+	var cam_row := HBoxContainer.new()
+	cam_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cam_row.add_theme_constant_override("separation", 10)
+	var zoom_in := Button.new()
+	zoom_in.text = "CAM CLOSER (-)"
+	UIThemeHelper.style_button(zoom_in, Color(0.20, 0.38, 0.60), Vector2(185, 50), 18)
+	zoom_in.pressed.connect(func() -> void:
+		_click()
+		camera_zoom_changed.emit(-0.9)
+	)
+	var zoom_out := Button.new()
+	zoom_out.text = "CAM FARTHER (+)"
+	UIThemeHelper.style_button(zoom_out, Color(0.20, 0.38, 0.60), Vector2(185, 50), 18)
+	zoom_out.pressed.connect(func() -> void:
+		_click()
+		camera_zoom_changed.emit(0.9)
+	)
+	cam_row.add_child(zoom_in)
+	cam_row.add_child(zoom_out)
+	vbox.add_child(cam_row)
+
+	var rec_btn := Button.new()
+	rec_btn.text = "↺   RECOVER CHECKPOINT"
+	UIThemeHelper.style_button(rec_btn, Color(0.70, 0.38, 0.12), Vector2(380, 54), 20)
+	rec_btn.pressed.connect(func() -> void:
+		_click()
+		set_paused(false)
+		recover_requested.emit()
+	)
+	vbox.add_child(rec_btn)
+
+	var rst_btn := Button.new()
+	rst_btn.text = "⟳   RESTART STAGE"
+	UIThemeHelper.style_button(rst_btn, Color(0.24, 0.30, 0.40), Vector2(380, 54), 20)
+	rst_btn.pressed.connect(func() -> void:
+		_click()
+		set_paused(false)
+		restart_requested.emit()
+	)
+	vbox.add_child(rst_btn)
+
+	var menu_btn := Button.new()
+	menu_btn.text = "⌂   EXIT TO MENU / LOBBY"
+	UIThemeHelper.style_button(menu_btn, Color(0.48, 0.18, 0.18), Vector2(380, 54), 20)
+	menu_btn.pressed.connect(func() -> void:
+		_click()
+		set_paused(false)
+		main_menu_requested.emit()
+	)
+	vbox.add_child(menu_btn)
+
+
+func set_paused(paused: bool) -> void:
+	# In live multiplayer races, do not freeze physics tree so friends stay synced!
+	var is_mp := (MultiplayerManager != null and MultiplayerManager.is_multiplayer_active())
+	if not is_mp:
+		get_tree().paused = paused
+	if _pause_modal != null:
+		_pause_modal.visible = paused
+
+
+func _build_victory_modal() -> void:
+	_victory_modal = PanelContainer.new()
+	_victory_modal.set_anchors_preset(Control.PRESET_CENTER)
+	_victory_modal.offset_left = -295
+	_victory_modal.offset_right = 295
+	_victory_modal.offset_top = -225
+	_victory_modal.offset_bottom = 225
+	_victory_modal.visible = false
+	_victory_modal.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style(UIThemeHelper.COL_BG_DARK, UIThemeHelper.COL_SUCCESS, 20, 3))
+	_hud_root.add_child(_victory_modal)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 10)
+	_victory_modal.add_child(vbox)
+
+	_victory_title_lbl = UIThemeHelper.make_label("▲ SUMMIT CONQUERED!", 30, UIThemeHelper.COL_SUCCESS, HORIZONTAL_ALIGNMENT_CENTER)
+	vbox.add_child(_victory_title_lbl)
+
+	_victory_stars_lbl = UIThemeHelper.make_label("★ ★ ★", 36, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	vbox.add_child(_victory_stars_lbl)
+
+	_victory_details_lbl = UIThemeHelper.make_label("", 19, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
+	_victory_details_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_victory_details_lbl)
+
+	var btn_row1 := HBoxContainer.new()
+	btn_row1.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row1.add_theme_constant_override("separation", 12)
+	_next_lvl_btn = Button.new()
+	_next_lvl_btn.text = "NEXT STAGE ▶"
+	UIThemeHelper.style_button(_next_lvl_btn, UIThemeHelper.COL_ACCENT, Vector2(240, 58), 22)
+	_next_lvl_btn.pressed.connect(func() -> void:
+		_click()
+		next_level_requested.emit()
+	)
+	var gar_btn := Button.new()
+	gar_btn.text = "★ GARAGE"
+	UIThemeHelper.style_button(gar_btn, Color(0.16, 0.44, 0.70), Vector2(190, 58), 22)
+	gar_btn.pressed.connect(func() -> void:
+		_click()
+		garage_requested.emit()
+	)
+	btn_row1.add_child(_next_lvl_btn)
+	btn_row1.add_child(gar_btn)
+	vbox.add_child(btn_row1)
+
+	var btn_row2 := HBoxContainer.new()
+	btn_row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row2.add_theme_constant_override("separation", 12)
+	var rep_btn := Button.new()
+	rep_btn.text = "⟳ REPLAY"
+	UIThemeHelper.style_button(rep_btn, Color(0.24, 0.30, 0.40), Vector2(210, 52), 20)
+	rep_btn.pressed.connect(func() -> void:
+		_click()
+		restart_requested.emit()
+	)
+	var hm_btn := Button.new()
+	hm_btn.text = "⌂ MENU / LOBBY"
+	UIThemeHelper.style_button(hm_btn, Color(0.24, 0.28, 0.34), Vector2(210, 52), 20)
+	hm_btn.pressed.connect(func() -> void:
+		_click()
+		main_menu_requested.emit()
+	)
+	btn_row2.add_child(rep_btn)
+	btn_row2.add_child(hm_btn)
+	vbox.add_child(btn_row2)
+
+
+func show_victory(stars: int, elapsed_sec: float, score: int, run_coins: int, bonus_coins: int, has_next_level: bool, extra_unlock_note: String, mp_standings_text: String = "") -> void:
+	_overturn_banner.visible = false
+	_victory_stars_lbl.text = "★ ".repeat(stars) + "☆ ".repeat(3 - stars)
+	var txt := "Time: %.1f s   •   Climb Score: %d\nCoins Collected: +%d 🪙   •   Summit Bonus: +%d 🪙" % [
+		elapsed_sec, score, run_coins, bonus_coins
+	]
+	if not mp_standings_text.is_empty():
+		_victory_title_lbl.text = "🏆 MULTIPLAYER RACE FINISH!"
+		txt += "\n\n" + mp_standings_text
+	else:
+		_victory_title_lbl.text = "▲ SUMMIT CONQUERED!"
+	if not extra_unlock_note.is_empty():
+		txt += "\n" + extra_unlock_note
+	_victory_details_lbl.text = txt
+	_next_lvl_btn.visible = has_next_level and (MultiplayerManager == null or not MultiplayerManager.is_multiplayer_active())
+	_victory_modal.visible = true
+
+
+func _click() -> void:
+	if AudioManager != null:
+		AudioManager.play_sfx("click", 1.0, -6.0)

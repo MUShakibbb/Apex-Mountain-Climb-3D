@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f2027"/>
+      <stop offset="45%" stop-color="#203a43"/>
+      <stop offset="85%" stop-color="#e67e22"/>
+      <stop offset="100%" stop-color="#f39c12"/>
+    </linearGradient>
+    <linearGradient id="mtnBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4b6584"/>
+      <stop offset="100%" stop-color="#1e272e"/>
+    </linearGradient>
+    <linearGradient id="mtnFront" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#57606f"/>
+      <stop offset="55%" stop-color="#2f3542"/>
+      <stop offset="100%" stop-color="#1a1d24"/>
+    </linearGradient>
+    <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ff6b35"/>
+      <stop offset="100%" stop-color="#c0392b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#sky)"/>
+  <circle cx="370" cy="145" r="62" fill="#ffd166" opacity="0.92"/>
+  <circle cx="370" cy="145" r="84" fill="#ffd166" opacity="0.22"/>
+  <!-- Distant snow mountain -->
+  <polygon points="40,390 190,135 340,390" fill="url(#mtnBack)"/>
+  <polygon points="190,135 152,200 176,192 190,212 208,190 228,200" fill="#ecf0f1" opacity="0.9"/>
+  <polygon points="230,410 385,170 500,410" fill="#2c3e50"/>
+  <!-- Foreground steep climbing slope -->
+  <polygon points="0,512 0,385 180,310 355,215 512,155 512,512" fill="url(#mtnFront)"/>
+  <polyline points="0,392 182,316 358,221 512,162" fill="none" stroke="#d35400" stroke-width="10" opacity="0.75"/>
+  <!-- Dust clouds behind rear tire -->
+  <circle cx="115" cy="322" r="22" fill="#e5c07b" opacity="0.45"/>
+  <circle cx="90" cy="336" r="28" fill="#e5c07b" opacity="0.32"/>
+  <circle cx="65" cy="350" r="20" fill="#e5c07b" opacity="0.22"/>
+  <!-- Off-road 4x4 Jeep tilted uphill (-26 deg) -->
+  <g transform="translate(245, 246) rotate(-27)">
+    <!-- Suspension struts -->
+    <line x1="-64" y1="18" x2="-64" y2="44" stroke="#95a5a6" stroke-width="7"/>
+    <line x1="66" y1="18" x2="66" y2="44" stroke="#95a5a6" stroke-width="7"/>
+    <!-- Chassis & body -->
+    <path d="M-98,18 L-92,-16 L-44,-22 L-22,-56 L42,-56 L58,-22 L102,-14 L106,18 Z" fill="url(#bodyGrad)" stroke="#1e272e" stroke-width="5" stroke-linejoin="round"/>
+    <!-- Roll cage & window -->
+    <polygon points="-16,-48 35,-48 48,-22 -32,-22" fill="#1e272e" opacity="0.85"/>
+    <!-- Headlight beam -->
+    <polygon points="104,-6 185,-28 185,18" fill="#fff3b0" opacity="0.42"/>
+    <circle cx="102" cy="-4" r="6" fill="#ffffff"/>
+    <!-- Rear spare tire -->
+    <rect x="-110" y="-22" width="14" height="34" rx="5" fill="#222f3e"/>
+    <!-- Rear & Front knobby tires -->
+    <circle cx="-64" cy="44" r="33" fill="#1e272e" stroke="#576574" stroke-width="5" stroke-dasharray="12 6"/>
+    <circle cx="-64" cy="44" r="15" fill="#f39c12"/>
+    <circle cx="66" cy="44" r="33" fill="#1e272e" stroke="#576574" stroke-width="5" stroke-dasharray="12 6"/>
+    <circle cx="66" cy="44" r="15" fill="#f39c12"/>
+  </g>
+</svg>

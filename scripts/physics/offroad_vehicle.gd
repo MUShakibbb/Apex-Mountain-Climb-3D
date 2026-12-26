@@ -1,0 +1,682 @@
+class_name OffroadVehicle
+extends VehicleBody3D
+
+signal gear_changed(new_gear_label: String)
+signal landing_impact(intensity: float, world_pos: Vector3)
+signal water_splash_impact(intensity: float, world_pos: Vector3)
+signal overturned_changed(is_overturned_now: bool)
+
+enum SurfaceType {
+	DIRT = 0,
+	ROCK = 1,
+	GRASS = 2,
+	MUD = 3,
+	WATER = 4,
+}
+
+# Control inputs
+var throttle_input: float = 0.0
+var brake_input: float = 0.0
+var steer_input: float = 0.0
+var handbrake_input: float = 0.0
+var controls_enabled: bool = true
+
+var spec: Dictionary = {}
+var vehicle_id: String = "sakib"
+
+# Fast O(1) temporal-hint terrain & water query: Callable(world_pos: Vector3, hint_idx: int) -> Dictionary
+var surface_query_callable: Callable
+var station_hint_idx: int = 0
+
+# Wheel nodes: 0=FL, 1=FR, 2=RL, 3=RR
+var wheels: Array[VehicleWheel3D] = []
+var wheel_visual_spinners: Array[Node3D] = []
+var suspension_struts: Array[Node3D] = []
+var suspension_upper_anchors: Array[Vector3] = []
+
+var brake_light_mat: StandardMaterial3D
+var reverse_light_mat: StandardMaterial3D
+var overhead_tag_label: Label3D
+
+# Drivetrain & Physics Telemetry
+var current_gear: int = 1
+var engine_rpm: float = 900.0
+var shift_timer: float = 0.0
+var shift_cooldown: float = 0.0
+var smoothed_throttle: float = 0.0
+var smoothed_steer: float = 0.0
+
+var speed_mps: float = 0.0
+var forward_speed_mps: float = 0.0
+var speed_kmh: float = 0.0
+var slope_deg: float = 0.0
+
+var grounded_wheel_count: int = 4
+var is_airborne: bool = false
+var airtime_sec: float = 0.0
+var is_in_mud: bool = false
+var is_in_water: bool = false
+var water_depth_m: float = 0.0
+var water_current_vel: Vector3 = Vector3.ZERO
+var wheel_water_depths: Array[float] = [0.0, 0.0, 0.0, 0.0]
+
+var max_wheel_slip: float = 0.0
+var wheel_slip_ratios: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var wheel_surfaces: Array[int] = [SurfaceType.DIRT, SurfaceType.DIRT, SurfaceType.DIRT, SurfaceType.DIRT]
+var wheel_compressions: Array[float] = [0.0, 0.0, 0.0, 0.0]
+
+var is_overturned: bool = false
+var _overturn_timer: float = 0.0
+var _prev_linear_velocity: Vector3 = Vector3.ZERO
+var _impact_cooldown: float = 0.0
+var _splash_cooldown: float = 0.0
+var _was_in_water: bool = false
+
+
+func setup_from_spec(vehicle_spec: Dictionary) -> void:
+	spec = vehicle_spec.duplicate(true)
+	vehicle_id = String(spec.get("id", "sakib"))
+
+	for child in get_children():
+		child.queue_free()
+	wheels.clear()
+	wheel_visual_spinners.clear()
+	suspension_struts.clear()
+	suspension_upper_anchors.clear()
+
+	mass = float(spec.get("mass_kg", 1760.0))
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = spec.get("center_of_mass", Vector3(0.0, -0.35, 0.03))
+	continuous_cd = true
+	can_sleep = false
+	linear_damp = 0.05
+	angular_damp = 0.42 # Higher rotational damping eliminates twitchy mobile oscillation!
+
+	var phys_mat := PhysicsMaterial.new()
+	phys_mat.friction = 0.88
+	phys_mat.bounce = 0.04
+	physics_material_override = phys_mat
+
+	var csize: Vector3 = spec.get("chassis_size", Vector3(1.96, 0.75, 4.25))
+	var main_col := CollisionShape3D.new()
+	main_col.name = "ChassisCollider"
+	main_col.shape = _create_beveled_chassis_shape(csize)
+	main_col.position = Vector3(0.0, csize.y * 0.42, 0.0)
+	add_child(main_col)
+
+	var cab_col := CollisionShape3D.new()
+	cab_col.name = "CabinCollider"
+	var cab_box := BoxShape3D.new()
+	cab_box.size = Vector3(csize.x * 0.80, csize.y * 0.60, csize.z * 0.46)
+	cab_col.shape = cab_box
+	cab_col.position = Vector3(0.0, csize.y * 1.00, -csize.z * 0.04)
+	add_child(cab_col)
+
+	var body_bundle := VehicleMeshFactory.build_vehicle_body(spec)
+	var body_root: Node3D = body_bundle["root"]
+	brake_light_mat = body_bundle["brake_mat"]
+	reverse_light_mat = body_bundle["reverse_mat"]
+	add_child(body_root)
+
+	var half_track := float(spec.get("track_width", 1.92)) * 0.5
+	var half_wb := float(spec.get("wheelbase", 2.85)) * 0.5
+	var mount_y := float(spec.get("wheel_mount_y", -0.21))
+	var w_radius := float(spec.get("wheel_radius", 0.48))
+	var w_width := float(spec.get("wheel_width", 0.36))
+
+	var wheel_positions := [
+		Vector3(half_track, mount_y, half_wb),
+		Vector3(-half_track, mount_y, half_wb),
+		Vector3(half_track, mount_y, -half_wb),
+		Vector3(-half_track, mount_y, -half_wb),
+	]
+	var wheel_names := ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]
+
+	for i in range(4):
+		var w := VehicleWheel3D.new()
+		w.name = wheel_names[i]
+		w.position = wheel_positions[i]
+		w.use_as_steering = (i < 2)
+		w.use_as_traction = true
+		w.wheel_radius = w_radius
+		w.wheel_rest_length = float(spec.get("wheel_rest_length", 0.29))
+		w.suspension_travel = float(spec.get("suspension_travel", 0.44))
+		w.suspension_stiffness = float(spec.get("suspension_stiffness", 41.0))
+		w.damping_compression = float(spec.get("damping_compression", 4.8))
+		w.damping_relaxation = float(spec.get("damping_relaxation", 5.8))
+		w.suspension_max_force = float(spec.get("suspension_max_force", 48000.0))
+		w.wheel_friction_slip = float(spec.get("tire_grip", 3.2))
+		# Low roll influence keeps cars ultra-composed in high-speed multiplayer turns while allowing real cliff rollovers!
+		w.wheel_roll_influence = clampf(0.32 - float(spec.get("anti_roll_stiffness", 13000.0)) / 75000.0, 0.08, 0.28)
+
+		var wheel_mesh_root := VehicleMeshFactory.build_wheel_mesh(w_radius, w_width, spec.get("rim_color", Color(0.7, 0.72, 0.76)), i % 2 == 0)
+		w.add_child(wheel_mesh_root)
+		add_child(w)
+		wheels.append(w)
+		wheel_visual_spinners.append(wheel_mesh_root)
+
+		var upper_anchor := Vector3(wheel_positions[i].x * 0.76, mount_y + 0.34, wheel_positions[i].z)
+		var strut := VehicleMeshFactory.build_suspension_strut(spec.get("accent_color", Color(0.95, 0.74, 0.16)))
+		strut.position = upper_anchor
+		add_child(strut)
+		suspension_struts.append(strut)
+		suspension_upper_anchors.append(upper_anchor)
+
+	# Overhead multiplayer / racer tag label
+	overhead_tag_label = Label3D.new()
+	overhead_tag_label.visible = false
+	overhead_tag_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	overhead_tag_label.no_depth_test = false
+	overhead_tag_label.font_size = 56
+	overhead_tag_label.pixel_size = 0.0085
+	overhead_tag_label.outline_size = 14
+	overhead_tag_label.outline_modulate = Color(0.02, 0.03, 0.05, 0.95)
+	overhead_tag_label.position = Vector3(0.0, 2.15, 0.0)
+	add_child(overhead_tag_label)
+
+	engine_rpm = float(spec.get("idle_rpm", 900.0))
+	current_gear = 1
+
+
+func set_player_tag(tag_text: String, tag_color: Color = Color(1.0, 0.85, 0.25)) -> void:
+	if overhead_tag_label != null:
+		overhead_tag_label.text = tag_text
+		overhead_tag_label.modulate = tag_color
+		overhead_tag_label.visible = not tag_text.is_empty()
+
+
+func _create_beveled_chassis_shape(csize: Vector3) -> ConvexPolygonShape3D:
+	var hx := csize.x * 0.5
+	var hy := csize.y * 0.5
+	var hz := csize.z * 0.5
+	var pts := PackedVector3Array([
+		Vector3(-hx * 0.82, -hy, -hz * 0.82),
+		Vector3(hx * 0.82, -hy, -hz * 0.82),
+		Vector3(-hx * 0.82, -hy, hz * 0.80),
+		Vector3(hx * 0.82, -hy, hz * 0.80),
+		Vector3(-hx, -hy * 0.15, -hz),
+		Vector3(hx, -hy * 0.15, -hz),
+		Vector3(-hx, -hy * 0.15, hz),
+		Vector3(hx, -hy * 0.15, hz),
+		Vector3(-hx * 0.94, hy, -hz * 0.96),
+		Vector3(hx * 0.94, hy, -hz * 0.96),
+		Vector3(-hx * 0.94, hy, hz * 0.95),
+		Vector3(hx * 0.94, hy, hz * 0.95),
+	])
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	return shape
+
+
+func _physics_process(delta: float) -> void:
+	if wheels.size() < 4:
+		return
+
+	var eff_throttle := clampf(throttle_input, 0.0, 1.0) if controls_enabled else 0.0
+	var eff_brake := clampf(brake_input, 0.0, 1.0) if controls_enabled else 0.45
+	var eff_steer := clampf(steer_input, -1.0, 1.0) if controls_enabled else 0.0
+	var eff_handbrake := clampf(handbrake_input, 0.0, 1.0) if controls_enabled else 0.0
+
+	var fwd_dir := global_transform.basis.z.normalized()
+	speed_mps = linear_velocity.length()
+	forward_speed_mps = linear_velocity.dot(fwd_dir)
+	speed_kmh = speed_mps * 3.6
+	slope_deg = rad_to_deg(asin(clampf(fwd_dir.y, -1.0, 1.0)))
+
+	# 1. Progressive speed-sensitive steering with snappy self-centering return for silky mobile control!
+	var sensitivity := 0.95
+	if GameState != null:
+		sensitivity = float(GameState.settings.get("steering_sensitivity", 0.95))
+	var low_steer := deg_to_rad(float(spec.get("max_steer_deg", 35.0)))
+	var high_steer := deg_to_rad(float(spec.get("high_speed_steer_deg", 13.5)))
+	var speed_factor := clampf(speed_kmh / 78.0, 0.0, 1.0)
+	var max_steer_rad := lerpf(low_steer, high_steer, speed_factor)
+	var target_steer := -eff_steer * max_steer_rad * clampf(sensitivity, 0.6, 1.35)
+	var base_rate := float(spec.get("steer_response", 6.5))
+	# Self-center 1.7x faster when player lifts thumb from steering button!
+	var active_rate := base_rate if absf(eff_steer) > 0.05 else base_rate * 1.75
+	smoothed_steer = lerpf(smoothed_steer, target_steer, 1.0 - exp(-active_rate * delta))
+	steering = smoothed_steer
+
+	# 2. Independent wheel surfaces, mud & 3D river water depth evaluation
+	_update_wheels_surfaces_and_water(delta)
+
+	# 3. 5-speed load-sensing automatic transmission & reverse
+	_update_transmission_and_drivetrain(delta, eff_throttle, eff_brake, eff_handbrake)
+
+	# 4. Anti-roll bar, grounded stability downforce, mud drag & 3D Archimedes water hydrodynamics!
+	_apply_chassis_and_water_forces(delta)
+
+	# 5. Airborne, landing impacts, water splash entry & rollover detection
+	_update_airborne_and_impacts(delta)
+
+	# 6. Visual suspension struts & dynamic lights
+	_update_visual_elements(eff_brake)
+
+	if AudioManager != null:
+		AudioManager.update_vehicle_audio(engine_rpm, smoothed_throttle, max_wheel_slip, is_in_mud or is_in_water)
+
+	_prev_linear_velocity = linear_velocity
+
+
+func _update_wheels_surfaces_and_water(delta: float) -> void:
+	var base_grip := float(spec.get("tire_grip", 3.1))
+	var mud_factor := float(spec.get("mud_grip_factor", 0.72))
+	var water_factor := float(spec.get("water_ford_factor", 0.82))
+	var mount_y := float(spec.get("wheel_mount_y", -0.21))
+	var rest_len := float(spec.get("wheel_rest_length", 0.29))
+	var max_travel := float(spec.get("suspension_travel", 0.44))
+	var w_radius := float(spec.get("wheel_radius", 0.48))
+	var uncompressed_y := mount_y - rest_len
+
+	grounded_wheel_count = 0
+	is_in_mud = false
+	is_in_water = false
+	water_depth_m = 0.0
+	water_current_vel = Vector3.ZERO
+	max_wheel_slip = 0.0
+
+	# Query center chassis water submergence too (so floating in deep river pools works even if wheels lift!)
+	if surface_query_callable.is_valid():
+		var c_info: Dictionary = surface_query_callable.call(global_position, station_hint_idx)
+		station_hint_idx = int(c_info.get("station_idx", station_hint_idx))
+		var wy := float(c_info.get("water_y", -9999.0))
+		var belly_y := global_position.y - w_radius * 0.75
+		if wy > belly_y:
+			is_in_water = true
+			water_depth_m = maxf(water_depth_m, wy - belly_y)
+			water_current_vel = c_info.get("water_flow", Vector3.ZERO)
+
+	for i in range(4):
+		var w := wheels[i]
+		wheel_compressions[i] = clampf(w.position.y - uncompressed_y, 0.0, max_travel)
+		var tire_bottom := w.global_position - global_transform.basis.y * w_radius
+
+		var surf := SurfaceType.DIRT
+		var zone_grip_mult := 1.0
+		var w_depth := 0.0
+		if surface_query_callable.is_valid():
+			var info: Dictionary = surface_query_callable.call(tire_bottom, station_hint_idx)
+			surf = int(info.get("surface", SurfaceType.DIRT))
+			zone_grip_mult = float(info.get("grip_mult", 1.0))
+			var wy := float(info.get("water_y", -9999.0))
+			if wy > tire_bottom.y + 0.03:
+				w_depth = wy - tire_bottom.y
+				surf = SurfaceType.WATER
+				is_in_water = true
+				water_depth_m = maxf(water_depth_m, w_depth)
+				water_current_vel = info.get("water_flow", water_current_vel)
+
+		wheel_water_depths[i] = w_depth
+
+		if w.is_in_contact():
+			grounded_wheel_count += 1
+			var cbody := w.get_contact_body()
+			if cbody != null and cbody.has_meta("surface_type") and surf != SurfaceType.WATER:
+				surf = int(cbody.get_meta("surface_type"))
+
+			wheel_surfaces[i] = surf
+
+			var eff_grip := base_grip
+			match surf:
+				SurfaceType.DIRT:
+					eff_grip = base_grip * zone_grip_mult
+				SurfaceType.ROCK:
+					eff_grip = base_grip * 1.05 * zone_grip_mult
+				SurfaceType.GRASS:
+					eff_grip = base_grip * 0.84 * zone_grip_mult
+				SurfaceType.MUD:
+					is_in_mud = true
+					eff_grip = base_grip * mud_factor * zone_grip_mult
+				SurfaceType.WATER:
+					# Wet riverbed traction + high-speed hydroplaning factor!
+					var hydroplane := clampf((speed_kmh - 42.0) / 85.0, 0.0, 0.24) * clampf(w_depth * 1.5, 0.2, 1.0)
+					eff_grip = base_grip * (water_factor - hydroplane) * zone_grip_mult
+
+			if i >= 2 and handbrake_input > 0.5 and speed_kmh > 12.0:
+				eff_grip *= 0.78
+
+			w.wheel_friction_slip = maxf(0.80, eff_grip)
+
+			var rim_speed := (w.get_rpm() / 60.0) * TAU * w_radius
+			var long_diff := absf(rim_speed - forward_speed_mps)
+			var long_slip := clampf((long_diff - 0.9) / maxf(3.8, absf(forward_speed_mps) + 2.8), 0.0, 1.0)
+			var skid_slip := clampf(1.0 - w.get_skidinfo(), 0.0, 1.0)
+			var total_slip := maxf(long_slip, skid_slip)
+			if surf == SurfaceType.MUD and smoothed_throttle > 0.35:
+				total_slip = maxf(total_slip, smoothed_throttle * 0.62)
+			elif surf == SurfaceType.WATER and smoothed_throttle > 0.45 and w_depth > 0.18:
+				total_slip = maxf(total_slip, smoothed_throttle * 0.45)
+
+			wheel_slip_ratios[i] = lerpf(wheel_slip_ratios[i], total_slip, minf(1.0, delta * 15.0))
+			max_wheel_slip = maxf(max_wheel_slip, wheel_slip_ratios[i])
+
+			if wheel_slip_ratios[i] > 0.25 and smoothed_throttle > 0.2 and i < wheel_visual_spinners.size():
+				var extra_spin := wheel_slip_ratios[i] * smoothed_throttle * 13.0 * delta * (-1.0 if current_gear < 0 else 1.0)
+				wheel_visual_spinners[i].rotate_x(extra_spin)
+		else:
+			if w_depth > 0.05:
+				wheel_surfaces[i] = SurfaceType.WATER
+			wheel_slip_ratios[i] = lerpf(wheel_slip_ratios[i], 0.0, minf(1.0, delta * 10.0))
+
+
+func _update_transmission_and_drivetrain(delta: float, eff_throttle: float, eff_brake: float, eff_handbrake: float) -> void:
+	var idle_rpm := float(spec.get("idle_rpm", 900.0))
+	var peak_rpm := float(spec.get("peak_torque_rpm", 3400.0))
+	var redline_rpm := float(spec.get("redline_rpm", 6500.0))
+	var peak_torque := float(spec.get("peak_torque_nm", 600.0))
+	var gear_ratios: Array = spec.get("gear_ratios", [3.9, 2.4, 1.6, 1.18, 0.88])
+	var rev_ratio := float(spec.get("reverse_ratio", 3.6))
+	var final_drive := float(spec.get("final_drive", 4.0))
+	var w_radius := float(spec.get("wheel_radius", 0.48))
+
+	if shift_timer > 0.0:
+		shift_timer = maxf(0.0, shift_timer - delta)
+	if shift_cooldown > 0.0:
+		shift_cooldown = maxf(0.0, shift_cooldown - delta)
+
+	var prev_gear := current_gear
+	var wants_reverse := (eff_brake > 0.25 and eff_throttle < 0.15)
+	var wants_forward := (eff_throttle > 0.15)
+
+	var service_brake_amount := 0.0
+	var drive_command := 0.0
+
+	if current_gear >= 0:
+		if wants_reverse:
+			if forward_speed_mps > 1.15:
+				service_brake_amount = eff_brake
+				drive_command = 0.0
+			else:
+				current_gear = -1
+				shift_timer = 0.09
+				drive_command = eff_brake
+		else:
+			if current_gear == 0 and wants_forward:
+				current_gear = 1
+			elif not wants_forward and absf(forward_speed_mps) < 0.35 and eff_brake < 0.1:
+				current_gear = 0
+			elif current_gear == 0 and forward_speed_mps > 0.8:
+				current_gear = 1
+			drive_command = eff_throttle
+			service_brake_amount = eff_brake if not wants_reverse else 0.0
+	else:
+		if wants_forward:
+			if forward_speed_mps < -3.0:
+				service_brake_amount = eff_throttle
+				drive_command = 0.0
+			else:
+				current_gear = 1
+				shift_timer = 0.08
+				drive_command = eff_throttle
+		elif wants_reverse:
+			drive_command = eff_brake
+			service_brake_amount = 0.0
+		else:
+			drive_command = 0.0
+			if absf(forward_speed_mps) < 0.30:
+				current_gear = 0
+
+	if current_gear >= 1 and wants_forward and forward_speed_mps < -0.25:
+		service_brake_amount = maxf(service_brake_amount, clampf(-forward_speed_mps * 0.35, 0.0, 0.65))
+
+	if service_brake_amount > 0.05:
+		smoothed_throttle = 0.0
+	else:
+		smoothed_throttle = lerpf(smoothed_throttle, drive_command, 1.0 - exp(-11.0 * delta))
+		if smoothed_throttle < 0.005 and drive_command <= 0.001:
+			smoothed_throttle = 0.0
+
+	var active_ratio := 0.0
+	if current_gear == -1:
+		active_ratio = rev_ratio
+	elif current_gear >= 1:
+		active_ratio = float(gear_ratios[clampi(current_gear - 1, 0, gear_ratios.size() - 1)])
+
+	var avg_wheel_rpm := 0.0
+	for w in wheels:
+		avg_wheel_rpm += absf(w.get_rpm())
+	avg_wheel_rpm *= 0.25
+
+	var coupled_rpm := avg_wheel_rpm * active_ratio * final_drive
+	var clutch_rpm_floor := idle_rpm + smoothed_throttle * (peak_rpm - idle_rpm) * 0.58
+	var slip_flare := max_wheel_slip * smoothed_throttle * 900.0
+	var target_rpm := clampf(maxf(idle_rpm, maxf(coupled_rpm, clutch_rpm_floor) + slip_flare), idle_rpm, redline_rpm * 1.04)
+	engine_rpm = lerpf(engine_rpm, target_rpm, 1.0 - exp(-14.0 * delta))
+
+	if current_gear >= 1 and shift_cooldown <= 0.0 and grounded_wheel_count >= 2:
+		var climb_sin := clampf(global_transform.basis.z.y, -0.5, 0.85)
+		var climb_bias := maxf(0.0, climb_sin) * 520.0 + (350.0 if is_in_water else 0.0)
+		var upshift_rpm := redline_rpm * 0.84 + climb_bias
+		var downshift_rpm := idle_rpm + (redline_rpm - idle_rpm) * 0.30 + climb_bias * 1.15
+
+		if coupled_rpm > upshift_rpm and current_gear < gear_ratios.size() and max_wheel_slip < 0.45:
+			current_gear += 1
+			shift_timer = float(spec.get("shift_duration", 0.14))
+			shift_cooldown = 0.50
+		elif (coupled_rpm < downshift_rpm or (climb_sin > 0.25 and smoothed_throttle > 0.75 and coupled_rpm < peak_rpm * 0.82)) and current_gear > 1:
+			current_gear -= 1
+			shift_timer = float(spec.get("shift_duration", 0.14)) * 0.75
+			shift_cooldown = 0.40
+
+	if current_gear != prev_gear:
+		gear_changed.emit(get_gear_label())
+		if AudioManager != null and prev_gear != 0 and current_gear != 0:
+			AudioManager.play_sfx("shift", randf_range(0.94, 1.06), -8.0)
+
+	var norm_torque := _sample_torque_curve(engine_rpm, idle_rpm, peak_rpm, redline_rpm)
+	var current_engine_torque := peak_torque * norm_torque
+
+	var launch_mult := 1.0
+	if coupled_rpm < peak_rpm * 0.45:
+		launch_mult = lerpf(1.38, 1.0, clampf(coupled_rpm / (peak_rpm * 0.45), 0.0, 1.0))
+
+	var shift_mult := 0.20 if shift_timer > 0.0 else 1.0
+	if engine_rpm > redline_rpm * 1.01:
+		shift_mult *= 0.15
+	if current_gear == -1 and forward_speed_mps < -7.5:
+		shift_mult *= clampf(1.0 - (-forward_speed_mps - 7.5) * 0.6, 0.0, 1.0)
+
+	var total_wheel_torque := current_engine_torque * smoothed_throttle * launch_mult * shift_mult * active_ratio * final_drive * 0.90
+	var total_tractive_force := total_wheel_torque / maxf(0.20, w_radius)
+
+	var engine_brake_force := 0.0
+	if smoothed_throttle == 0.0 and service_brake_amount < 0.05 and active_ratio > 0.0 and speed_mps > 1.8:
+		var eb_torque := float(spec.get("engine_braking_torque", 150.0)) * (engine_rpm / redline_rpm)
+		engine_brake_force = (eb_torque * active_ratio * final_drive) / (4.0 * w_radius) * 0.025
+
+	var front_split := float(spec.get("front_torque_split", 0.47))
+	var rear_split := 1.0 - front_split
+	var sign_dir := -1.0 if current_gear == -1 else (1.0 if current_gear >= 1 else 0.0)
+	var max_brk := float(spec.get("max_brake_force", 320.0))
+	var h_brk := float(spec.get("handbrake_force", 580.0))
+
+	for i in range(4):
+		var is_front := (i < 2)
+		var axle_share := (front_split * 0.5) if is_front else (rear_split * 0.5)
+		var wheel_brk := service_brake_amount * max_brk * (1.14 if is_front else 0.86) + engine_brake_force
+		if not is_front and eff_handbrake > 0.05:
+			wheel_brk = maxf(wheel_brk, eff_handbrake * h_brk)
+
+		if service_brake_amount > 0.02 or (not is_front and eff_handbrake > 0.05) or smoothed_throttle == 0.0:
+			wheels[i].engine_force = 0.0
+			wheels[i].brake = wheel_brk
+		else:
+			wheels[i].brake = 0.0
+			wheels[i].engine_force = total_tractive_force * axle_share * sign_dir
+
+
+func _sample_torque_curve(rpm: float, idle_rpm: float, peak_rpm: float, redline_rpm: float) -> float:
+	if rpm <= peak_rpm:
+		var t := clampf((rpm - idle_rpm) / maxf(100.0, peak_rpm - idle_rpm), 0.0, 1.0)
+		return 0.72 + 0.28 * sin(t * PI * 0.5)
+	else:
+		var t := clampf((rpm - peak_rpm) / maxf(100.0, redline_rpm - peak_rpm), 0.0, 1.0)
+		return 1.00 - 0.22 * (t * t)
+
+
+func _apply_chassis_and_water_forces(_delta: float) -> void:
+	# 1. Progressive anti-roll stabilization across front & rear axles
+	var arb := float(spec.get("anti_roll_stiffness", 13000.0))
+	var max_travel := maxf(0.15, float(spec.get("suspension_travel", 0.42)))
+	if wheels[0].is_in_contact() or wheels[1].is_in_contact():
+		var diff_front := (wheel_compressions[0] - wheel_compressions[1]) / max_travel
+		apply_torque(global_transform.basis.z * (diff_front * arb))
+	if wheels[2].is_in_contact() or wheels[3].is_in_contact():
+		var diff_rear := (wheel_compressions[2] - wheel_compressions[3]) / max_travel
+		apply_torque(global_transform.basis.z * (diff_rear * arb))
+
+	# 2. Grounded aerodynamic downforce & high-speed stability planting!
+	if grounded_wheel_count >= 2 and speed_mps > 6.0:
+		var downforce := minf(mass * 3.2, 1.45 * speed_mps * speed_mps)
+		apply_central_force(-global_transform.basis.y * downforce)
+
+	# 3. Aerodynamic quadratic air drag
+	if speed_mps > 0.5:
+		apply_central_force(-linear_velocity.normalized() * (0.55 * speed_mps * speed_mps))
+
+	# 4. Mud viscous resistance
+	if is_in_mud and grounded_wheel_count > 0:
+		var mud_wheels := 0
+		for s in wheel_surfaces:
+			if s == SurfaceType.MUD:
+				mud_wheels += 1
+		var mud_ratio := float(mud_wheels) * 0.25
+		var mud_resist := 1.15 - float(spec.get("mud_grip_factor", 0.65)) * 0.55
+		if speed_mps > 0.2:
+			apply_central_force(-linear_velocity * (mass * 0.36 * mud_ratio * mud_resist))
+
+	# 5. TRUE 3D ARCHIMEDES WATER HYDRODYNAMICS (Buoyancy + Flowing River Current + Quadratic Water Drag!)
+	if is_in_water and water_depth_m > 0.02:
+		var ford_ability := float(spec.get("water_ford_factor", 0.80))
+		# 4-corner Archimedes buoyancy lift when wading into deep river channels (> 0.22m)
+		for i in range(4):
+			var wd := wheel_water_depths[i]
+			if wd > 0.18:
+				var sub_frac := clampf((wd - 0.18) / 0.85, 0.0, 1.0)
+				# Displaced water volume per wheel corner lifts up to ~72% of static corner weight in deep pools!
+				var corner_buoyancy := (mass * 9.81 * 0.25) * (0.72 * sub_frac)
+				var offset := wheels[i].global_position - global_position
+				apply_force(Vector3.UP * corner_buoyancy, offset)
+
+		# Flowing river current push & quadratic hydrodynamic water drag: F_drag = -c * |v_rel| * v_rel
+		var rel_vel := linear_velocity - water_current_vel
+		var rel_spd := rel_vel.length()
+		var submergence := clampf(water_depth_m / 0.70, 0.10, 1.35)
+		var drag_scale := (1.32 - ford_ability * 0.55) * submergence
+		if rel_spd > 0.05:
+			var hydro_force := -rel_vel * (mass * (0.62 + 0.055 * rel_spd) * drag_scale)
+			# Extra rushing river cross-current pressure against submerged side bodywork
+			hydro_force += water_current_vel * (mass * 0.58 * submergence)
+			# Damp vertical bobbing smoothly in water so buoyancy never oscillates!
+			hydro_force.y = -linear_velocity.y * mass * 1.65 * submergence
+			apply_central_force(hydro_force)
+
+
+func _update_airborne_and_impacts(delta: float) -> void:
+	if _impact_cooldown > 0.0:
+		_impact_cooldown -= delta
+	if _splash_cooldown > 0.0:
+		_splash_cooldown -= delta
+
+	# Water entry splash detection!
+	if is_in_water and water_depth_m > 0.10:
+		if not _was_in_water and speed_kmh > 14.0 and _splash_cooldown <= 0.0:
+			_splash_cooldown = 0.45
+			var sp_intensity := clampf(speed_kmh / 65.0 + water_depth_m * 0.5, 0.25, 1.0)
+			water_splash_impact.emit(sp_intensity, global_position)
+			if AudioManager != null:
+				AudioManager.play_sfx("splash", randf_range(0.92, 1.08), lerpf(-9.0, -2.0, sp_intensity))
+		_was_in_water = true
+	elif water_depth_m < 0.04:
+		_was_in_water = false
+
+	var was_airborne := is_airborne
+	if grounded_wheel_count == 0:
+		airtime_sec += delta
+		if airtime_sec > 0.12:
+			is_airborne = true
+	else:
+		if was_airborne and airtime_sec > 0.22 and _impact_cooldown <= 0.0:
+			var vert_drop := absf(_prev_linear_velocity.y - linear_velocity.y)
+			var intensity := clampf((vert_drop + airtime_sec * 3.5) / 11.0, 0.2, 1.0)
+			_trigger_impact(intensity)
+		is_airborne = false
+		airtime_sec = 0.0
+
+	if _impact_cooldown <= 0.0:
+		var dv := (_prev_linear_velocity - linear_velocity).length()
+		if dv > 4.6:
+			_trigger_impact(clampf((dv - 4.0) / 12.0, 0.22, 1.0))
+
+	var up_dot := global_transform.basis.y.y
+	if up_dot < 0.30 and speed_mps < 3.5:
+		_overturn_timer += delta
+		if _overturn_timer > 1.4 and not is_overturned:
+			is_overturned = true
+			overturned_changed.emit(true)
+	else:
+		_overturn_timer = maxf(0.0, _overturn_timer - delta * 2.0)
+		if up_dot > 0.55 and is_overturned:
+			is_overturned = false
+			overturned_changed.emit(false)
+
+
+func _trigger_impact(intensity: float) -> void:
+	_impact_cooldown = 0.28
+	if is_in_water and water_depth_m > 0.12:
+		water_splash_impact.emit(intensity, global_position)
+		if AudioManager != null:
+			AudioManager.play_sfx("splash", 0.95, -3.0)
+	else:
+		landing_impact.emit(intensity, global_position)
+		if AudioManager != null:
+			AudioManager.play_sfx("impact", lerpf(1.15, 0.78, intensity), lerpf(-10.0, -1.5, intensity))
+
+
+func _update_visual_elements(eff_brake: float) -> void:
+	for i in range(mini(4, suspension_struts.size())):
+		var strut := suspension_struts[i]
+		var top_local := suspension_upper_anchors[i]
+		var hub_local := wheels[i].position + Vector3(-signf(wheels[i].position.x) * 0.12, 0.04, 0.0)
+		var dist := maxf(0.12, (hub_local - top_local).length())
+		strut.position = (top_local + hub_local) * 0.5
+		strut.scale = Vector3(1.0, dist / 0.55, 1.0)
+
+	if brake_light_mat != null:
+		var braking_now := (eff_brake > 0.1 and current_gear >= 0) or (throttle_input > 0.1 and current_gear == -1 and forward_speed_mps < -1.1) or handbrake_input > 0.3
+		brake_light_mat.emission_energy_multiplier = 3.2 if braking_now else 0.35
+	if reverse_light_mat != null:
+		var rev_now := (current_gear == -1)
+		reverse_light_mat.emission_enabled = rev_now
+		reverse_light_mat.emission_energy_multiplier = 2.6 if rev_now else 0.0
+
+
+func get_gear_label() -> String:
+	if current_gear == -1:
+		return "R"
+	elif current_gear == 0:
+		return "N"
+	return str(current_gear)
+
+
+func recover_to_transform(safe_transform: Transform3D) -> void:
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_prev_linear_velocity = Vector3.ZERO
+	global_transform = safe_transform.translated(Vector3(0.0, 0.88, 0.0))
+	current_gear = 1
+	engine_rpm = float(spec.get("idle_rpm", 900.0))
+	smoothed_throttle = 0.0
+	smoothed_steer = 0.0
+	steering = 0.0
+	for w in wheels:
+		w.engine_force = 0.0
+		w.brake = float(spec.get("max_brake_force", 330.0)) * 0.5
+	_overturn_timer = 0.0
+	if is_overturned:
+		is_overturned = false
+		overturned_changed.emit(false)
+	gear_changed.emit(get_gear_label())
+	if AudioManager != null:
+		AudioManager.play_sfx("recover", 1.0, -5.0)
