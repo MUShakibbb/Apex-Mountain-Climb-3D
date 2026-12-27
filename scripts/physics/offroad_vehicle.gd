@@ -103,8 +103,8 @@ func setup_from_spec(vehicle_spec: Dictionary) -> void:
 	angular_damp = 0.48
 
 	var phys_mat := PhysicsMaterial.new()
-	phys_mat.friction = 0.85
-	phys_mat.bounce = 0.02
+	phys_mat.friction = 0.08
+	phys_mat.bounce = 0.06
 	physics_material_override = phys_mat
 
 	var csize: Vector3 = spec.get("chassis_size", Vector3(2.02, 0.72, 4.40))
@@ -451,23 +451,19 @@ func _update_transmission_and_drivetrain(delta: float, eff_throttle: float, eff_
 
 	if current_gear >= 0:
 		if wants_reverse:
-			if forward_speed_mps > 1.15:
+			if forward_speed_mps > 1.85:
 				service_brake_amount = eff_brake
 				drive_command = 0.0
 			else:
 				current_gear = -1
-				shift_timer = 0.06
+				shift_timer = 0.03
 				drive_command = eff_brake
 		elif wants_forward:
 			if current_gear <= 0:
 				current_gear = 1
-			# Instant first-try forward launch! Never lock out forward throttle unless reversing very fast (< -3.8 m/s)
-			if forward_speed_mps < -3.8:
-				service_brake_amount = 1.0
-				drive_command = 0.0
-			else:
-				drive_command = eff_throttle
-				service_brake_amount = 0.0
+			# Instant forward thrust even if a head-on crash knocked the car backward!
+			drive_command = eff_throttle
+			service_brake_amount = 0.0
 		else:
 			# Neither gas nor brake pressed: engage smooth automatic Hill-Hold Assist when stopped/creeping (< 0.9 m/s)
 			# so the car NEVER rolls backward at start or on steep mountain slopes!
@@ -478,14 +474,10 @@ func _update_transmission_and_drivetrain(delta: float, eff_throttle: float, eff_
 				current_gear = 1
 	else:
 		if wants_forward:
-			if forward_speed_mps < -3.8:
-				service_brake_amount = 1.0
-				drive_command = 0.0
-			else:
-				current_gear = 1
-				shift_timer = 0.04
-				drive_command = eff_throttle
-				service_brake_amount = 0.0
+			current_gear = 1
+			shift_timer = 0.03
+			drive_command = eff_throttle
+			service_brake_amount = 0.0
 		elif wants_reverse:
 			drive_command = eff_brake
 			service_brake_amount = 0.0
@@ -545,14 +537,14 @@ func _update_transmission_and_drivetrain(delta: float, eff_throttle: float, eff_
 	var current_engine_torque := peak_torque * norm_torque * nitro_t_mult
 
 	var launch_mult := 1.0
-	if coupled_rpm < peak_rpm * 0.48:
-		launch_mult = lerpf(1.46, 1.0, clampf(coupled_rpm / (peak_rpm * 0.48), 0.0, 1.0))
+	if coupled_rpm < peak_rpm * 0.50:
+		launch_mult = lerpf(1.66, 1.0, clampf(coupled_rpm / (peak_rpm * 0.50), 0.0, 1.0))
 
-	var shift_mult := 0.32 if shift_timer > 0.0 else 1.0
+	var shift_mult := 0.35 if shift_timer > 0.0 else 1.0
 	if engine_rpm > redline_rpm * 1.02 and not is_nitro_active:
 		shift_mult *= 0.20
-	if current_gear == -1 and forward_speed_mps < -8.5:
-		shift_mult *= clampf(1.0 - (-forward_speed_mps - 8.5) * 0.5, 0.0, 1.0)
+	if current_gear == -1 and forward_speed_mps < -10.5:
+		shift_mult *= clampf(1.0 - (-forward_speed_mps - 10.5) * 0.5, 0.0, 1.0)
 
 	var total_wheel_torque := current_engine_torque * smoothed_throttle * launch_mult * shift_mult * active_ratio * final_drive * 0.90
 	var total_tractive_force := total_wheel_torque / maxf(0.20, w_radius)
@@ -598,11 +590,25 @@ func _apply_chassis_nitro_and_water_forces(_delta: float, eff_throttle: float, e
 	var fwd_dir := global_transform.basis.z.normalized()
 	var up_dir := global_transform.basis.y.normalized()
 
-	# 0. Uphill Clutch Hill-Catch Assist: if player presses GAS while rolling slightly backward on a steep hill,
-	#    arrest backward drift cleanly so the car bites and surges forward on the first try!
-	if current_gear >= 1 and eff_throttle > 0.15 and forward_speed_mps < -0.04 and forward_speed_mps >= -3.8 and grounded_wheel_count >= 2:
-		var catch_accel := minf(14.5, -forward_speed_mps * 8.5 + 3.5)
+	# 0. Uphill & Post-Crash Clutch Catch Assist: if player presses GAS after a head-on bump or uphill rollback,
+	#    arrest backward rebound cleanly so the car bites and surges forward immediately!
+	if current_gear >= 1 and eff_throttle > 0.15 and forward_speed_mps < -0.04 and forward_speed_mps >= -14.0 and grounded_wheel_count >= 1:
+		var catch_accel := minf(18.5, -forward_speed_mps * 7.5 + 4.5)
 		apply_central_force(fwd_dir * (mass * catch_accel))
+
+	# 0b. ESC Post-Crash Spin-Out Stabilization + Low-Speed AWD Escape Torque-Vectoring:
+	#     Prevents violent uncontrolled 360° spins after clipping traffic, and lets GAS/REVERSE + STEER
+	#     pivot effortlessly away from walls or collided cars even from 0 km/h!
+	var yaw_rate := angular_velocity.dot(up_dir)
+	if absf(yaw_rate) > 1.75 and handbrake_input < 0.35:
+		var excess_yaw := yaw_rate - signf(yaw_rate) * 1.75
+		apply_torque(-up_dir * (excess_yaw * mass * 2.8))
+
+	if grounded_wheel_count >= 2 and speed_kmh < 22.0 and smoothed_throttle > 0.20 and absf(eff_steer) > 0.18:
+		var low_blend := 1.0 - clampf(speed_kmh / 22.0, 0.0, 1.0)
+		var esc_dir := -1.0 if current_gear == -1 else 1.0
+		apply_torque(up_dir * (-eff_steer * esc_dir * smoothed_throttle * low_blend * mass * 3.5))
+		apply_central_force(fwd_dir * (esc_dir * smoothed_throttle * low_blend * mass * 3.8))
 
 	# 1. REAL 3D NITRO / NOS JET PROPULSION + EXTRA PLANTED AERO DOWNFORCE!
 	if is_nitro_active:
@@ -624,11 +630,11 @@ func _apply_chassis_nitro_and_water_forces(_delta: float, eff_throttle: float, e
 		var diff_rear := (wheel_compressions[2] - wheel_compressions[3]) / max_travel
 		apply_torque(fwd_dir * (diff_rear * arb))
 
-	# 3. Gentle Active Roll-Recovery Assist when tilted > 52° while driver steers/throttles
-	if up_dir.y < 0.62 and (eff_throttle > 0.2 or absf(eff_steer) > 0.2):
+	# 3. Gentle Active Roll-Recovery Assist when tilted > 45° while driver steers/throttles
+	if up_dir.y < 0.72 and (eff_throttle > 0.15 or brake_input > 0.15 or absf(eff_steer) > 0.15):
 		var right_axis := up_dir.cross(Vector3.UP)
 		if right_axis.length_squared() > 0.01:
-			apply_torque(right_axis.normalized() * (mass * 9.5))
+			apply_torque(right_axis.normalized() * (mass * 12.5))
 
 	# 4. Grounded aerodynamic downforce
 	if grounded_wheel_count >= 2 and speed_mps > 5.0:

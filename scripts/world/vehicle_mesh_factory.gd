@@ -141,7 +141,8 @@ static func build_vehicle_body(spec: Dictionary) -> Dictionary:
 		var s: float = float(sgn)
 		_add_emissive_box(root, Vector3(0.30, 0.07, 0.09), Vector3(s * csize.x * 0.33, hl_y, hl_z), hl_mat)
 	if is_god or style in ["porsche", "g63", "pickup", "jeep"]:
-		_add_emissive_box(root, Vector3(csize.x * 0.68, 0.07, 0.10), Vector3(0.0, csize.y + 0.46, 0.36), hl_mat)
+		var rbar := _add_emissive_box(root, Vector3(csize.x * 0.68, 0.07, 0.10), Vector3(0.0, csize.y + 0.46, 0.36), hl_mat)
+		rbar.name = "RoofLightBarMesh"
 
 	var brake_mat := StandardMaterial3D.new()
 	brake_mat.albedo_color = Color(0.92, 0.08, 0.10)

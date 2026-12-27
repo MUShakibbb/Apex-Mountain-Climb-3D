@@ -427,8 +427,81 @@ func _test_7_camera_250_switch_stress_test_and_live_3d_cockpit() -> void:
 		]
 	)
 
+	# Verify Hood Camera mount sits strictly in front of cabin/windshield on all 12 vehicles + HUD Speedo is top-left!
+	var all_hoods_clear := true
+	for v_spec in VehicleCatalog.get_all_vehicles():
+		var h_m := ChaseCamera3D._get_hood_mount_for_spec(v_spec)
+		var csz: Vector3 = v_spec.get("chassis_size", Vector3(2.0, 0.72, 4.4))
+		# CabinCollider front face is (-0.04 + 0.22) * csz.z = 0.18 * csz.z; Hood cam must sit strictly ahead (> 0.23 * csz.z)
+		if h_m.z < csz.z * 0.235 or h_m.y < 0.70:
+			all_hoods_clear = false
+	var speedo_top_left := (gw.hud._speedo != null and gw.hud._speedo.position.y < 140.0 and gw.hud._speedo.position.x < 80.0)
+	_assert_true(all_hoods_clear and speedo_top_left,
+		"All 12 Vehicles Forward Hood Camera Clearance & Top-Left Unobstructed HUD Speedometer",
+		"SpeedoPos=%s, CockpitEye=%s" % [str(gw.hud._speedo.position), str(CockpitInterior3D.DRIVER_EYE_LOCAL)])
+
+	# Test Head-On Traffic Car Collision Knock-Aside & Instant Recovery (< 1.5s back to > 40 km/h without pinning!)
+	cam.set_preset_index(0, false)
+	var t_entry: Dictionary = gw.traffic_system._traffic_pool[1] # Oncoming car (dir = -1.0)
+	var crash_d := 220.0
+	var st_crash := gw.terrain_builder._get_station_at_dist(crash_d)
+	var p_origin := Vector3(st_crash["pos"].x, float(st_crash["deck_y"]) + 0.85, st_crash["pos"].z) + (st_crash["left"] as Vector3) * (float(st_crash["half_width"]) * 0.36)
+	var p_fwd_c: Vector3 = st_crash["fwd"]
+	var p_left_c: Vector3 = st_crash["left"]
+	gw.vehicle.global_transform = Transform3D(Basis(p_left_c, p_fwd_c.cross(p_left_c).normalized(), p_fwd_c).orthonormalized(), p_origin)
+	gw.vehicle.linear_velocity = p_fwd_c * 16.0
+	gw.vehicle.angular_velocity = Vector3.ZERO
+	t_entry["dist"] = crash_d + 11.0
+	t_entry["dir"] = -1.0
+	t_entry["nudge_lat"] = 0.0
+	t_entry["ghost_timer"] = 0.0
+	gw.traffic_system._position_traffic_vehicle(t_entry)
+
+	gw.hud.qa_throttle = 1.0
+	gw.hud.qa_nitro = 0.0
+	gw.hud.qa_steer = 0.0
+	var traffic_knocked_aside := false
+	for f in range(85):
+		await get_tree().physics_frame
+		if float(t_entry["ghost_timer"]) > 0.0 and absf(float(t_entry["nudge_lat"])) > 1.2:
+			traffic_knocked_aside = true
+
+	var recovered_kmh := gw.vehicle.speed_kmh
+	_assert_true(traffic_knocked_aside and recovered_kmh > 38.0 and not gw.vehicle.is_overturned,
+		"Head-On Traffic Crash Knock-Aside & Effortless Post-Crash Speed Recovery",
+		"TrafficNudge=%.2fm, RecoveredSpeed=%.1f km/h" % [float(t_entry["nudge_lat"]), recovered_kmh])
+
 	gw.queue_free()
 	await _wait_physics_frames(5)
+
+	# Verify Watertight 360° Closed-Circuit Free-Roam Highway on Map 4 (Dubai Highway) & 260m Race Runoff!
+	var tb_fr := MountainTerrainBuilder.new()
+	tb_fr.free_roam_mode = true
+	add_child(tb_fr)
+	tb_fr.build_level(LevelCatalog.get_level(3)) # Dubai Highway
+	var seam_max_err := 0.0
+	var n_rows := tb_fr._terrain_rows_verts.size()
+	for j in range(MountainTerrainBuilder.CROSS_COUNT):
+		var v0: Vector3 = tb_fr._terrain_rows_verts[0][j]
+		var v_last: Vector3 = tb_fr._terrain_rows_verts[n_rows - 1][j]
+		seam_max_err = maxf(seam_max_err, v0.distance_to(v_last))
+	var no_block_wall := (tb_fr.get_node_or_null("StartPaddockRearBarrier") == null and tb_fr.get_node_or_null("EndRunoffSafetyBarrier") == null)
+	var loop_len := tb_fr.total_road_length
+	var out_len := tb_fr.race_route_length
+	tb_fr.queue_free()
+
+	var tb_race := MountainTerrainBuilder.new()
+	tb_race.free_roam_mode = false
+	add_child(tb_race)
+	tb_race.build_level(LevelCatalog.get_level(3))
+	var race_last_d := float(tb_race._stations[tb_race._stations.size() - 1]["dist"])
+	var race_runoff_m := race_last_d - tb_race.race_route_length
+	tb_race.queue_free()
+	await _wait_physics_frames(3)
+
+	_assert_true(seam_max_err < 0.001 and no_block_wall and loop_len > out_len + 1800.0 and race_runoff_m >= 255.0,
+		"Watertight 360° Closed-Circuit Free-Roam Loop & 260m Scenic Race Runoff [Zero Path Dead-Ends]",
+		"Dubai FreeRoam=%.0fm closed circuit (seam err=%.5fm), Race runoff=+%.0fm" % [loop_len, seam_max_err, race_runoff_m])
 
 
 func _test_8_eleven_engine_settings_and_stereo_audio_buses() -> void:

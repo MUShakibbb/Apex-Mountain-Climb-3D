@@ -150,11 +150,20 @@ func _build_hud() -> void:
 	)
 	top_row.add_child(pause_btn)
 
-	# 2. TOAST, ANIMATED RACE START COUNTDOWN & OVERTURN PROMPT
-	_toast_lbl = UIThemeHelper.make_label("", 22, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true)
+	# 2. TOP-LEFT ASPHALT-STYLE SPEEDOMETER CLUSTER + TOAST, COUNTDOWN & OVERTURN PROMPT
+	# Docked cleanly below the top-left Distance/Alt card so the entire center 3D viewport (car, wheels,
+	# taillights, twin Nitro flames, and 3D cockpit steering wheel) is 100% unobstructed!
+	_speedo = SpeedometerWidget.new()
+	_speedo.position = Vector2(16, 78)
+	_hud_root.add_child(_speedo)
+
+	_toast_lbl = UIThemeHelper.make_label("", 18, UIThemeHelper.COL_ACCENT_GOLD, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_toast_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_toast_lbl.offset_left = 326
+	_toast_lbl.offset_right = -24
 	_toast_lbl.offset_top = 80
-	_toast_lbl.offset_bottom = 122
+	_toast_lbl.offset_bottom = 136
 	_toast_lbl.visible = false
 	_hud_root.add_child(_toast_lbl)
 
@@ -191,7 +200,7 @@ func _build_hud() -> void:
 	_overturn_banner.add_child(ov_v)
 	_hud_root.add_child(_overturn_banner)
 
-	# 3. ERGONOMIC SMARTPHONE TOUCH CONTROLS + SPEEDOMETER & NITRO
+	# 3. ERGONOMIC SMARTPHONE TOUCH CONTROLS (center driving corridor kept 100% clear!)
 	var bot_margin := MarginContainer.new()
 	bot_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	bot_margin.offset_top = -238
@@ -213,11 +222,9 @@ func _build_hud() -> void:
 	steer_row.add_child(_pad_right)
 	bot_row.add_child(steer_row)
 
-	var center_spacer := CenterContainer.new()
+	var center_spacer := Control.new()
 	center_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center_spacer.size_flags_vertical = Control.SIZE_SHRINK_END
-	_speedo = SpeedometerWidget.new()
-	center_spacer.add_child(_speedo)
+	center_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot_row.add_child(center_spacer)
 
 	var pedals_row := HBoxContainer.new()
@@ -459,7 +466,7 @@ func update_hud(vehicle: OffroadVehicle, progress_info: Dictionary, elapsed_sec:
 		else:
 			_fps_ping_lbl.text = "%d FPS" % fps
 	else:
-		_fps_ping_lbl.text = "FINISH ▶"
+		_fps_ping_lbl.text = "360° LOOP" if ("FREE ROAM" in stage_title) else "FINISH ▶"
 
 
 func show_toast(msg: String, duration: float = 2.4) -> void:

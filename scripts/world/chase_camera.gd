@@ -18,11 +18,11 @@ signal camera_mode_changed(mode_index: int, mode_name: String)
 #   interpolates through the vehicle mesh or hits zero-length look vectors.
 
 const PRESETS := [
-	{"id": "chase", "name": "Third-Person Chase", "dist": 7.1, "height": 2.95, "look_ahead": 4.4, "fov": 65.0},
-	{"id": "close_chase", "name": "Close Chase", "dist": 5.0, "height": 2.08, "look_ahead": 3.8, "fov": 68.0},
-	{"id": "hood", "name": "Hood Camera", "dist": -0.45, "height": 1.24, "look_ahead": 12.0, "fov": 72.0},
-	{"id": "cockpit", "name": "First-Person Cockpit", "dist": 0.0, "height": 1.08, "look_ahead": 14.0, "fov": 74.0},
-	{"id": "cinematic", "name": "Cinematic Camera", "dist": 9.6, "height": 3.85, "look_ahead": 3.2, "fov": 61.0},
+	{"id": "chase", "name": "Third-Person Chase", "dist": 6.65, "height": 1.96, "look_ahead": 3.4, "look_up": 1.04, "fov": 66.0},
+	{"id": "close_chase", "name": "Close Chase", "dist": 4.90, "height": 1.56, "look_ahead": 3.8, "look_up": 0.98, "fov": 70.0},
+	{"id": "hood", "name": "Hood Camera", "dist": 0.0, "height": 1.0, "look_ahead": 26.0, "look_up": 0.0, "fov": 73.0},
+	{"id": "cockpit", "name": "First-Person Cockpit", "dist": 0.0, "height": 1.19, "look_ahead": 24.0, "look_up": 0.0, "fov": 73.0},
+	{"id": "cinematic", "name": "Cinematic Camera", "dist": 8.35, "height": 2.52, "look_ahead": 4.2, "look_up": 1.08, "fov": 62.0},
 ]
 
 var target_vehicle: OffroadVehicle
@@ -34,6 +34,7 @@ var _smoothed_pos: Vector3 = Vector3.ZERO
 var _smoothed_look: Vector3 = Vector3.ZERO
 var _smoothed_yaw: float = 0.0
 var _smoothed_pitch_boost: float = 0.0
+var _smoothed_bank_roll: float = 0.0
 var _cockpit_g_offset: Vector3 = Vector3.ZERO
 var _cinematic_orbit_time: float = 0.0
 var _transition_blend: float = 0.0
@@ -45,7 +46,7 @@ var _shake_time: float = 0.0
 
 func _ready() -> void:
 	near = 0.08
-	far = 850.0
+	far = 1400.0
 	if GameState != null:
 		preset_index = clampi(int(GameState.settings.get("camera_distance_preset", 0)), 0, PRESETS.size() - 1)
 		zoom_offset = float(GameState.settings.get("camera_zoom_offset", 0.0))
@@ -87,6 +88,7 @@ func set_preset_index(new_index: int, persist: bool = true) -> String:
 	preset_index = clamped
 	_transition_blend = 1.0
 	_cockpit_g_offset = Vector3.ZERO
+	_smoothed_bank_roll = 0.0
 	_apply_mode_visibility()
 	snap_immediately()
 	if persist and GameState != null:
@@ -118,10 +120,43 @@ func _apply_mode_visibility() -> void:
 	near = 0.06 if (preset_index in [2, 3]) else 0.14
 	if cockpit_node != null and is_instance_valid(cockpit_node):
 		cockpit_node.set_cockpit_active(preset_index == 3)
-	elif target_vehicle != null and is_instance_valid(target_vehicle):
+	if target_vehicle != null and is_instance_valid(target_vehicle):
 		var ext_body := target_vehicle.get_node_or_null("VehicleBodyVisual") as Node3D
 		if ext_body != null:
 			ext_body.visible = (preset_index != 3)
+			var roof_bar := ext_body.get_node_or_null("RoofLightBarMesh") as Node3D
+			if roof_bar != null:
+				roof_bar.visible = (preset_index != 2 and preset_index != 3)
+
+
+# Exact per-vehicle Hood (Bonnet) Camera mount strictly IN FRONT OF windshield & roof on all 12 vehicles!
+static func _get_hood_mount_for_spec(spec: Dictionary) -> Vector3:
+	var style := String(spec.get("body_style", spec.get("id", "sakib")))
+	var csize: Vector3 = spec.get("chassis_size", Vector3(2.0, 0.72, 4.4))
+	match style:
+		"lamborghini", "mclaren", "bugatti":
+			return Vector3(0.0, 0.75, csize.z * 0.325)
+		"porsche", "bmw":
+			return Vector3(0.0, 0.90, csize.z * 0.295)
+		"rolls_royce", "g63":
+			return Vector3(0.0, 1.05, csize.z * 0.245)
+		"pickup":
+			return Vector3(0.0, 1.04, csize.z * 0.315)
+		"jeep":
+			return Vector3(0.0, 1.00, csize.z * 0.265)
+		_: # god_sakib, god_nasrullah, god_mahir
+			return Vector3(0.0, 1.03, csize.z * 0.305)
+
+
+static func _get_exterior_vehicle_height_offset(spec: Dictionary) -> float:
+	var style := String(spec.get("body_style", spec.get("id", "sakib")))
+	match style:
+		"rolls_royce", "g63":
+			return 0.24
+		"pickup", "jeep", "god_sakib", "god_nasrullah", "god_mahir":
+			return 0.16
+		_:
+			return 0.0
 
 
 # Mathematically guaranteed non-singular, NaN-free orthonormal Camera3D Basis builder!
@@ -164,30 +199,36 @@ func snap_immediately() -> void:
 	if not fwd.is_finite() or fwd.length_squared() < 0.01:
 		fwd = Vector3(0.0, 0.0, 1.0)
 	_smoothed_yaw = atan2(fwd.x, fwd.z)
+	_smoothed_pitch_boost = clampf(fwd.y, -0.65, 0.75)
 
 	var cfg: Dictionary = PRESETS[clampi(preset_index, 0, PRESETS.size() - 1)]
 	fov = float(cfg["fov"])
 
 	if preset_index == 3:
-		# Cockpit driver eye mount
+		# Left-Hand-Drive Cockpit driver eye mount with wide-open highway sightline & full wheel+cluster frame
 		var eye_pos := v_pos + v_basis * CockpitInterior3D.DRIVER_EYE_LOCAL
-		var look_pt := eye_pos + v_basis.z * 16.0 - v_basis.y * 0.45
+		var look_pt := eye_pos + v_basis.z * 24.0 - v_basis.y * 1.65 - v_basis.x * 0.14
 		_smoothed_pos = eye_pos
 		_smoothed_look = look_pt
 		global_transform = Transform3D(_safe_look_basis(eye_pos, look_pt, v_basis.y), eye_pos)
 	elif preset_index == 2:
-		# Hood mount
-		var csize: Vector3 = target_vehicle.spec.get("chassis_size", Vector3(2.0, 0.72, 4.4))
-		var hood_local := Vector3(0.0, csize.y * 1.18 + 0.24, csize.z * 0.16)
+		# Per-vehicle forward Hood mount (strictly ahead of windshield & roof!)
+		var hood_local := _get_hood_mount_for_spec(target_vehicle.spec)
 		var h_pos := v_pos + v_basis * hood_local
-		var h_look := h_pos + v_basis.z * 15.0 - v_basis.y * 0.35
+		var h_look := h_pos + v_basis.z * 26.0 - v_basis.y * 0.24
 		_smoothed_pos = h_pos
 		_smoothed_look = h_look
 		global_transform = Transform3D(_safe_look_basis(h_pos, h_look, v_basis.y), h_pos)
 	else:
+		var h_off := _get_exterior_vehicle_height_offset(target_vehicle.spec)
 		var dist := maxf(3.0, float(cfg["dist"]) + zoom_offset)
-		_smoothed_pos = v_pos - fwd * dist + Vector3(0.0, float(cfg["height"]), 0.0)
-		_smoothed_look = v_pos + fwd * float(cfg["look_ahead"]) + Vector3(0.0, 1.05, 0.0)
+		var horiz := Vector3(fwd.x, 0.0, fwd.z)
+		if horiz.length_squared() < 0.01:
+			horiz = Vector3(0.0, 0.0, 1.0)
+		horiz = horiz.normalized()
+		var l_ahead := float(cfg["look_ahead"])
+		_smoothed_pos = v_pos - horiz * dist + Vector3(0.0, float(cfg["height"]) + h_off - _smoothed_pitch_boost * 1.15, 0.0)
+		_smoothed_look = v_pos + horiz * l_ahead + Vector3(0.0, float(cfg["look_up"]) + h_off * 0.55 + _smoothed_pitch_boost * l_ahead * 0.88, 0.0)
 		global_transform = Transform3D(_safe_look_basis(_smoothed_pos, _smoothed_look, Vector3.UP), _smoothed_pos)
 
 	_initialized = true
@@ -206,24 +247,24 @@ func _physics_process(delta: float) -> void:
 
 	# Speed & Nitro FOV sensation (subtle in Cockpit/Hood so instruments stay readable, bold in Chase/Cinematic!)
 	var is_interior := (safe_idx in [2, 3])
-	var nitro_fov_kick := (4.2 if is_interior else 9.5) if target_vehicle.is_nitro_active else 0.0
-	var speed_fov_kick := clampf(target_vehicle.speed_kmh * (0.035 if is_interior else 0.08), 0.0, 4.0 if is_interior else 7.8)
-	var transition_fov_dip := -2.5 * sin(_transition_blend * PI)
-	var target_fov := clampf(float(cfg["fov"]) + speed_fov_kick + nitro_fov_kick + transition_fov_dip, 48.0, 94.0)
+	var nitro_fov_kick := (3.8 if is_interior else 9.0) if target_vehicle.is_nitro_active else 0.0
+	var speed_fov_kick := clampf(target_vehicle.speed_kmh * (0.032 if is_interior else 0.075), 0.0, 3.6 if is_interior else 7.4)
+	var transition_fov_dip := -2.2 * sin(_transition_blend * PI)
+	var target_fov := clampf(float(cfg["fov"]) + speed_fov_kick + nitro_fov_kick + transition_fov_dip, 48.0, 92.0)
 	fov = lerpf(fov, target_fov, 1.0 - exp(-8.0 * delta))
 
 	if target_vehicle.is_nitro_active:
-		_trauma = maxf(_trauma, 0.14)
+		_trauma = maxf(_trauma, 0.12)
 	elif target_vehicle.max_wheel_slip > 0.48 and target_vehicle.grounded_wheel_count > 0:
-		_trauma = maxf(_trauma, target_vehicle.max_wheel_slip * 0.12)
+		_trauma = maxf(_trauma, target_vehicle.max_wheel_slip * 0.10)
 
-	_trauma = maxf(0.0, _trauma - delta * 1.75)
+	_trauma = maxf(0.0, _trauma - delta * 1.85)
 	_shake_time += delta * 28.0
 	var shake_mag := _trauma * _trauma
 	var shake_local := Vector3(
-		sin(_shake_time * 1.3) * 0.18 * shake_mag,
-		cos(_shake_time * 1.7) * 0.16 * shake_mag,
-		sin(_shake_time * 0.9) * 0.09 * shake_mag
+		sin(_shake_time * 1.3) * 0.16 * shake_mag,
+		cos(_shake_time * 1.7) * 0.14 * shake_mag,
+		sin(_shake_time * 0.9) * 0.08 * shake_mag
 	)
 
 	var v_xf := target_vehicle.global_transform
@@ -234,34 +275,33 @@ func _physics_process(delta: float) -> void:
 	var v_fwd := v_basis.z
 	var v_up := v_basis.y
 
-	# MODE 3: First-Person Cockpit Camera (rigidly mounted inside cabin with subtle G-force head sway!)
+	# MODE 3: First-Person Cockpit Camera (Left-Hand-Drive, wide-open road sightline + live 3D steering & gauges!)
 	if safe_idx == 3:
 		var target_g := Vector3(
-			clampf(-target_vehicle.smoothed_steer * 0.025, -0.03, 0.03),
-			clampf(-target_vehicle.linear_velocity.y * 0.004, -0.025, 0.025),
-			clampf(-target_vehicle.smoothed_throttle * 0.022 + (0.018 if target_vehicle.brake_input > 0.3 else 0.0), -0.035, 0.03)
+			clampf(target_vehicle.smoothed_steer * 0.022, -0.028, 0.028),
+			clampf(-target_vehicle.linear_velocity.y * 0.0035, -0.022, 0.022),
+			clampf(-target_vehicle.smoothed_throttle * 0.020 + (0.016 if target_vehicle.brake_input > 0.3 else 0.0), -0.032, 0.026)
 		)
 		_cockpit_g_offset = _cockpit_g_offset.lerp(target_g, 1.0 - exp(-12.0 * delta))
-		var eye_local := CockpitInterior3D.DRIVER_EYE_LOCAL + _cockpit_g_offset + shake_local * 0.14
+		var eye_local := CockpitInterior3D.DRIVER_EYE_LOCAL + _cockpit_g_offset + shake_local * 0.12
 		var eye_world := v_pos + v_basis * eye_local
-		var look_world := eye_world + v_fwd * 16.0 - v_up * 0.42 - v_basis.x * (target_vehicle.smoothed_steer * 1.1)
+		var look_world := eye_world + v_fwd * 24.0 - v_up * 1.65 - v_basis.x * (0.14 - target_vehicle.smoothed_steer * 1.25)
 		_smoothed_pos = eye_world
 		_smoothed_look = look_world
 		global_transform = Transform3D(_safe_look_basis(eye_world, look_world, v_up), eye_world)
 		return
 
-	# MODE 2: Hood Camera (mounted cleanly above front hood cowl — never clips into hood or roof!)
+	# MODE 2: Hood Camera (strictly in front of windshield & roof —sleek front 20% hood crest + 80% open highway!)
 	if safe_idx == 2:
-		var csize: Vector3 = target_vehicle.spec.get("chassis_size", Vector3(2.0, 0.72, 4.4))
-		var hood_local := Vector3(0.0, csize.y * 1.18 + 0.24, csize.z * 0.18) + shake_local * 0.28
+		var hood_local := _get_hood_mount_for_spec(target_vehicle.spec) + shake_local * 0.22
 		var hood_world := v_pos + v_basis * hood_local
-		var hood_look := hood_world + v_fwd * 16.0 - v_up * 0.32
+		var hood_look := hood_world + v_fwd * 26.0 - v_up * 0.24 + v_basis.x * (target_vehicle.smoothed_steer * 1.1)
 		_smoothed_pos = hood_world
 		_smoothed_look = hood_look
 		global_transform = Transform3D(_safe_look_basis(hood_world, hood_look, v_up), hood_world)
 		return
 
-	# MODES 0, 1, 4: Exterior Chase, Close Chase & Dynamic Cinematic Camera
+	# MODES 0, 1, 4: Heroic Asphalt-9 Exterior Chase, Close Chase & Dynamic Cinematic Camera
 	var horiz_fwd := Vector3(v_fwd.x, 0.0, v_fwd.z)
 	if target_vehicle.forward_speed_mps > 2.5:
 		var vel_h := Vector3(target_vehicle.linear_velocity.x, 0.0, target_vehicle.linear_velocity.z)
@@ -273,23 +313,28 @@ func _physics_process(delta: float) -> void:
 
 	var desired_yaw := atan2(horiz_fwd.x, horiz_fwd.z)
 	if safe_idx == 4:
-		# Cinematic Camera gently sweeps laterally to showcase both supercar profile and mountain/city skyline!
-		_cinematic_orbit_time += delta * 0.38
-		desired_yaw += sin(_cinematic_orbit_time) * 0.42
+		# Smooth drivable Cinematic 3/4 showcase sweep (±14°)
+		_cinematic_orbit_time += delta * 0.34
+		desired_yaw += sin(_cinematic_orbit_time) * 0.25
 
-	var yaw_speed := 3.4 if safe_idx == 4 else (7.0 if safe_idx == 1 else 5.2)
+	var yaw_speed := 3.8 if safe_idx == 4 else (7.4 if safe_idx == 1 else 5.6)
 	_smoothed_yaw = lerp_angle(_smoothed_yaw, desired_yaw, 1.0 - exp(-yaw_speed * delta))
 	var cam_back_dir := Vector3(sin(_smoothed_yaw), 0.0, cos(_smoothed_yaw))
 
+	# Full Bidirectional Slope Pitch Tracking (follows road UP mountain climbs AND DOWN over hill crests!)
 	var climb_y := clampf(v_fwd.y, -0.65, 0.75)
-	_smoothed_pitch_boost = lerpf(_smoothed_pitch_boost, climb_y, 1.0 - exp(-4.5 * delta))
+	if target_vehicle.forward_speed_mps > 3.0 and target_vehicle.grounded_wheel_count >= 2:
+		var vel_norm := target_vehicle.linear_velocity.normalized()
+		climb_y = clampf(lerpf(climb_y, vel_norm.y, 0.35), -0.65, 0.75)
+	_smoothed_pitch_boost = lerpf(_smoothed_pitch_boost, climb_y, 1.0 - exp(-5.2 * delta))
 
+	var h_off := _get_exterior_vehicle_height_offset(target_vehicle.spec)
 	var eff_dist := maxf(3.0, float(cfg["dist"]) + zoom_offset)
-	var eff_height := maxf(1.30, float(cfg["height"]) + zoom_offset * 0.30 - _smoothed_pitch_boost * 1.10)
+	var eff_height := maxf(1.18, float(cfg["height"]) + h_off + zoom_offset * 0.26 - _smoothed_pitch_boost * 1.35)
 	if safe_idx == 4:
-		eff_height += sin(_cinematic_orbit_time * 0.7) * 0.55
+		eff_height += sin(_cinematic_orbit_time * 0.65) * 0.32
 
-	var pivot := v_pos + Vector3(0.0, 1.18, 0.0)
+	var pivot := v_pos + Vector3(0.0, 1.08 + h_off * 0.5, 0.0)
 	var desired_cam_pos := v_pos - cam_back_dir * eff_dist + Vector3(0.0, eff_height, 0.0)
 
 	# Terrain & Tunnel Ceiling Raycast Avoidance so Chase/Cinematic cameras never clip through walls or tunnel roofs!
@@ -303,24 +348,28 @@ func _physics_process(delta: float) -> void:
 			var hit_normal: Vector3 = hit["normal"]
 			var to_cam := desired_cam_pos - pivot
 			if to_cam.length_squared() > 0.01:
-				var safe_dist := maxf(2.05, pivot.distance_to(hit_pos) - 0.45)
+				var safe_dist := maxf(2.15, pivot.distance_to(hit_pos) - 0.45)
 				desired_cam_pos = pivot + to_cam.normalized() * safe_dist + hit_normal * 0.24
 
-	var look_ahead_dist := float(cfg["look_ahead"]) + clampf(target_vehicle.forward_speed_mps * 0.15, -1.2, 3.0)
-	var desired_look := v_pos + horiz_fwd * look_ahead_dist + Vector3(0.0, 1.12 + maxf(0.0, _smoothed_pitch_boost) * 2.6, 0.0)
+	var look_ahead_dist := float(cfg["look_ahead"]) + clampf(target_vehicle.forward_speed_mps * 0.14, -1.0, 2.8)
+	var look_y := float(cfg["look_up"]) + h_off * 0.55 + _smoothed_pitch_boost * (look_ahead_dist * 0.90)
+	var desired_look := v_pos + horiz_fwd * look_ahead_dist + Vector3(0.0, look_y, 0.0)
 
-	var pos_rate := 10.5 if safe_idx == 1 else 7.8
+	var pos_rate := 11.2 if safe_idx == 1 else 8.4
 	_smoothed_pos = _smoothed_pos.lerp(desired_cam_pos, 1.0 - exp(-pos_rate * delta))
-	_smoothed_look = _smoothed_look.lerp(desired_look, 1.0 - exp(-9.8 * delta))
+	_smoothed_look = _smoothed_look.lerp(desired_look, 1.0 - exp(-10.5 * delta))
 
-	# Safety clamp so exterior camera never drifts closer than 1.85m to vehicle center
+	# Safety clamp so exterior camera never drifts closer than 1.95m to vehicle center
 	var diff_v := _smoothed_pos - pivot
-	if diff_v.length_squared() < 1.85 * 1.85 and diff_v.length_squared() > 0.0001:
-		_smoothed_pos = pivot + diff_v.normalized() * 1.85
+	if diff_v.length_squared() < 1.95 * 1.95 and diff_v.length_squared() > 0.0001:
+		_smoothed_pos = pivot + diff_v.normalized() * 1.95
 
 	var final_pos := _smoothed_pos + shake_local
 	var safe_basis := _safe_look_basis(final_pos, _smoothed_look, Vector3.UP)
-	var roll_shake := sin(_shake_time * 2.1) * 0.03 * shake_mag
-	if absf(roll_shake) > 0.0001:
-		safe_basis = safe_basis * Basis(Vector3.FORWARD, roll_shake)
+
+	var target_bank := (-target_vehicle.smoothed_steer * clampf(target_vehicle.speed_kmh / 140.0, 0.0, 1.0) * (0.042 if safe_idx == 4 else 0.018))
+	_smoothed_bank_roll = lerpf(_smoothed_bank_roll, target_bank, 1.0 - exp(-6.0 * delta))
+	var roll_total := _smoothed_bank_roll + sin(_shake_time * 2.1) * 0.028 * shake_mag
+	if absf(roll_total) > 0.0001:
+		safe_basis = safe_basis * Basis(Vector3.FORWARD, roll_total)
 	global_transform = Transform3D(safe_basis.orthonormalized(), final_pos)

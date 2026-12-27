@@ -234,7 +234,7 @@ static func _build_coastal_ocean(root: Node3D, terrain: Node3D, level_data: Dict
 	st_sea.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var step := 5
 	var s_sign_f := float(ocean_side)
-	for i in range(0, stations.size() - step, step):
+	for i in range(0, stations.size() - 1, step):
 		var s0 := stations[i]
 		var s1 := stations[mini(stations.size() - 1, i + step)]
 		var l0: Vector3 = s0["left"] * s_sign_f

@@ -486,21 +486,29 @@ func _on_vehicle_overturned_changed(is_ov: bool) -> void:
 func _on_checkpoint_reached(cp_idx: int, respawn_xf: Transform3D) -> void:
 	if level_finished:
 		return
-	if cp_idx == 99 and is_free_roam:
-		# Free-Roam Summit Portal loops cleanly back to start paddock or lets player keep exploring with 100% Nitro!
+	last_checkpoint_transform = respawn_xf
+	if cp_idx == 98 and is_free_roam:
+		checkpoints_cleared += 1
 		if hud != null:
-			hud.show_toast("FREE ROAM SUMMIT PORTAL • +100% NITRO!", 2.2)
+			hud.show_toast("FREE ROAM CIRCUIT LAP COMPLETE! • +100% NITRO!", 2.4)
+		if AudioManager != null:
+			AudioManager.play_sfx("victory", 1.05, -3.0)
+		return
+	if cp_idx == 99 and is_free_roam:
+		checkpoints_cleared += 1
+		if hud != null:
+			hud.show_toast("SUMMIT EXPRESSWAY TURNAROUND • +100% NITRO!", 2.2)
 		if AudioManager != null:
 			AudioManager.play_sfx("checkpoint", 1.15, -3.0)
 		return
 	checkpoints_cleared += 1
-	last_checkpoint_transform = respawn_xf
 	if vehicle != null:
 		vehicle.add_nitro(50.0)
 	if AudioManager != null:
-		AudioManager.play_sfx("checkpoint", 1.0 + float(cp_idx) * 0.04, -3.0)
+		AudioManager.play_sfx("checkpoint", 1.0 + float(mini(cp_idx, 8)) * 0.04, -3.0)
 	if hud != null:
-		hud.show_toast("CHECKPOINT %d!  +50%% NITRO" % (cp_idx + 1), 2.0)
+		var cp_title := ("RETURN BOULEVARD CP" if cp_idx >= 50 else ("CHECKPOINT %d" % (cp_idx + 1)))
+		hud.show_toast("%s!  +50%% NITRO" % cp_title, 2.0)
 
 
 func _on_coin_collected(val: int, world_pos: Vector3) -> void:

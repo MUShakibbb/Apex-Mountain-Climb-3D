@@ -1,8 +1,19 @@
-# Apex Mountain Climb 3D — v4.0.0 AAA Legends Overhaul (Android ARM64)
+# Apex Mountain Climb 3D — v4.1.0 AAA Legends Overhaul (Android ARM64)
 
 A complete AAA-overhauled 3D supercar & off-road racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Vehicle Physics (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile** renderer.
 
-## What's New in v4.0.0 (Complete AAA Overhaul)
+## What's New in v4.1.0 (Camera, Continuous Path & Crash-Recovery Update)
+- **Complete 5-Camera Overhaul & Unobstructed HUD**:
+  - **Hood Camera**: Per-vehicle forward hood mounts placed strictly in front of every car's windshield/roof so 88%+ of the screen is open highway (zero green roof/hood blocking).
+  - **First-Person 3D Cockpit**: Left-hand-drive panoramic sightline with 60% open road horizon above a crisp backlit 3D instrument cluster (`10-LED Shift Strip`, `RPM`, `KM/H`, `Gear`, `NOS %`) and rotating 3D flat-bottom racing steering wheel neatly framed below.
+  - **Chase, Close Chase & Cinematic**: Heroic Asphalt-9 low-angle framing with bidirectional uphill/downhill crest pitch tracking, and **Speedometer relocated to top-left** so the car, tires, and Nitro flames stay 100% unobstructed.
+- **Zero Path Dead-Ends (Watertight 360° Free-Roam Loops & 260m Extended Race Highways)**:
+  - **Free Roam** now generates a continuous **4.8–5.1 km closed 360° circuit** (`0.000m` welded seam error) with panoramic 180° turnaround arcs, return boulevards, and automatic lap Nitro refills + coin respawns.
+  - **Race & Campaign Modes** extend **+260m of scenic curving highway past the finish arch** so you never see an abrupt cut-off road edge.
+- **Effortless Car-to-Car Crash Recovery**:
+  - Upgraded AI traffic vehicles to low-friction rounded `CapsuleShape3D` colliders that dynamically **knock aside toward the outer shoulder** on impact and briefly disable pinning collisions while braking to a stop, paired with **ESC spin-out damping**, slippery chassis panels (`friction=0.08`), removed backward throttle lockouts, and low-speed AWD escape torque-vectoring.
+
+## What's Included from v4.0.0 (AAA Overhaul)
 - **High-Resolution `1024x1024` Seamless PBR Texture & 44.1 kHz Stereo Audio Suite**:
   - Expanded from a 26 MB procedural build to a rich multi-texture PBR + stereo soundtrack build featuring `1024x1024` VRAM-mipmapped (`ETC2/ASTC`) Albedo, Roughness, Normal, Emission, and Water Foam textures plus `44.1 kHz` stereo electronic racing music, showroom soundtrack, environmental ambience loops, and tire-screech/blow-off vehicle SFX.
 - **10 Completely Distinct High-Quality Racing Maps (Race & Semi-Open Free-Roam)**:

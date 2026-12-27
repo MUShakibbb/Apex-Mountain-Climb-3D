@@ -16,7 +16,9 @@ var is_multiplayer: bool = false
 var _traffic_pool: Array[Dictionary] = []
 var _stations: Array[Dictionary] = []
 var _apron_offset: int = 0
+var _race_len: float = 1200.0
 var _total_len: float = 1200.0
+var _is_loop: bool = false
 var _rng: RandomNumberGenerator
 
 
@@ -34,7 +36,9 @@ func setup(t_builder: MountainTerrainBuilder, player: OffroadVehicle, l_data: Di
 		return
 	_stations = terrain_builder.get_stations()
 	_apron_offset = terrain_builder.get_apron_offset()
+	_race_len = terrain_builder.race_route_length
 	_total_len = terrain_builder.total_road_length
+	_is_loop = terrain_builder.free_roam_mode
 
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = int(level_data.get("seed", 1234)) + 8888
@@ -69,17 +73,22 @@ func _spawn_pooled_moving_traffic() -> void:
 	traffic_root.name = "PooledMovingTraffic"
 	add_child(traffic_root)
 
+	var traffic_phys_mat := PhysicsMaterial.new()
+	traffic_phys_mat.friction = 0.04
+	traffic_phys_mat.bounce = 0.14
+
 	for i in range(vehicle_count):
 		var v_kind := i % 4 # 0=Sport Coupe, 1=Sedan, 2=SUV/Van, 3=Cargo Truck
 		var dir_sign := 1.0 if (i % 2 == 0) else -1.0 # +1 = same direction (right lane), -1 = oncoming (left lane)
 		var base_speed_mps := _rng.randf_range(11.5, 17.5) if v_kind < 3 else _rng.randf_range(9.5, 13.5)
 		var dist_m := lerpf(65.0, _total_len - 55.0, float(i) / float(maxi(1, vehicle_count)))
-		var lane_frac := 0.46 if not bool(level_data.get("multi_lanes", false)) else (0.34 if (i % 4 < 2) else 0.66)
+		var lane_frac := 0.48 if not bool(level_data.get("multi_lanes", false)) else (0.36 if (i % 4 < 2) else 0.68)
 		var paint_c: Color = paint_palette[i % paint_palette.size()]
 
 		var body := AnimatableBody3D.new()
 		body.name = "TrafficVehicle_%d" % i
 		body.sync_to_physics = true
+		body.physics_material_override = traffic_phys_mat
 
 		var dims := Vector3(1.92, 1.38, 4.35)
 		if v_kind == 0:
@@ -89,11 +98,14 @@ func _spawn_pooled_moving_traffic() -> void:
 		elif v_kind == 3:
 			dims = Vector3(2.35, 2.65, 6.40)
 
+		# Smooth horizontal CapsuleShape3D prevents sharp 90° box corners from ever snagging or wedging player wheels!
 		var col := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = dims
-		col.shape = box
-		col.position = Vector3(0.0, dims.y * 0.5 + 0.18, 0.0)
+		var cap := CapsuleShape3D.new()
+		cap.radius = dims.x * 0.44
+		cap.height = maxf(dims.z * 0.92, cap.radius * 2.1)
+		col.shape = cap
+		col.rotation.x = PI * 0.5
+		col.position = Vector3(0.0, 0.48 + cap.radius * 0.55, 0.0)
 		body.add_child(col)
 
 		var mesh_mi := _build_traffic_vehicle_mesh(v_kind, dims, paint_c, is_night)
@@ -102,11 +114,19 @@ func _spawn_pooled_moving_traffic() -> void:
 
 		var entry := {
 			"body": body,
+			"col": col,
+			"mesh": mesh_mi,
+			"half_len": dims.z * 0.5,
 			"dist": dist_m,
 			"dir": dir_sign,
 			"speed": base_speed_mps,
 			"lane_frac": lane_frac,
 			"nudge_lat": 0.0,
+			"knock_lat_vel": 0.0,
+			"knock_fwd_vel": 0.0,
+			"hit_yaw": 0.0,
+			"ghost_timer": 0.0,
+			"impact_delay": 0.0,
 		}
 		_traffic_pool.append(entry)
 		_position_traffic_vehicle(entry)
@@ -182,41 +202,105 @@ func _physics_process(delta: float) -> void:
 		var dir_s := float(entry["dir"])
 		var spd := float(entry["speed"])
 		var body := entry["body"] as AnimatableBody3D
+		var col := entry["col"] as CollisionShape3D
 		if body == null or not is_instance_valid(body):
 			continue
 
-		# Brake/yield slightly if right behind player or bumped
-		var d_to_player := body.global_position.distance_squared_to(player_pos)
-		var eff_spd := spd
-		if d_to_player < 25.0:
-			eff_spd *= 0.35
-			# Subtle lateral impact deflection that springs back smoothly
-			if d_to_player < 12.0 and player_vehicle != null:
-				var st_cur := _sample_station_by_dist(float(entry["dist"]))
-				var rel_lat := (body.global_position - player_pos).dot(st_cur["left"] as Vector3)
-				entry["nudge_lat"] = clampf(float(entry["nudge_lat"]) + signf(rel_lat) * delta * 5.0, -1.8, 1.8)
-		entry["nudge_lat"] = lerpf(float(entry["nudge_lat"]), 0.0, minf(1.0, delta * 1.8))
+		var d2_to_player := body.global_position.distance_squared_to(player_pos)
+		var ghost_t := float(entry["ghost_timer"])
+		var imp_delay := float(entry["impact_delay"])
 
-		var d_new := float(entry["dist"]) + dir_s * eff_spd * delta
+		if imp_delay > 0.0:
+			imp_delay -= delta
+			entry["impact_delay"] = imp_delay
+			if imp_delay <= 0.0 and col != null:
+				# Disable collider right after initial physical crash thump so traffic NEVER pins, wedges, or bulldozes player!
+				col.disabled = true
 
-		# Object-pool recycling window around player (±260m) while keeping start/finish pads clear!
-		if player_vehicle != null:
-			if d_new < player_dist - 150.0:
-				d_new = clampf(player_dist + _rng.randf_range(160.0, 260.0), 55.0, _total_len - 50.0)
-			elif d_new > player_dist + 290.0:
-				d_new = clampf(player_dist + _rng.randf_range(95.0, 185.0), 55.0, _total_len - 50.0)
+		if ghost_t > 0.0:
+			ghost_t = maxf(0.0, ghost_t - delta)
+			entry["ghost_timer"] = ghost_t
+			if ghost_t <= 0.0 and d2_to_player > 42.0 and col != null:
+				col.disabled = false
+		elif col != null and col.disabled and d2_to_player > 42.0:
+			col.disabled = false
 
-		if d_new > _total_len - 45.0:
-			d_new = 55.0
-		elif d_new < 50.0:
-			d_new = _total_len - 50.0
+		# Detect crash proximity & trigger Asphalt-style knock-aside + emergency stop!
+		var hit_r := float(entry["half_len"]) + 2.35
+		if player_vehicle != null and ghost_t <= 0.0 and d2_to_player < hit_r * hit_r:
+			var st_hit := _sample_station_by_dist(float(entry["dist"]))
+			var left_hit: Vector3 = st_hit["left"]
+			var fwd_hit: Vector3 = st_hit["fwd"]
+			var rel_vec := body.global_position - player_pos
+			var rel_lat := rel_vec.dot(left_hit)
+			var rel_long := rel_vec.dot(fwd_hit)
+			if absf(rel_lat) < 2.25 and absf(rel_long) < hit_r:
+				# Push traffic car decisively toward outer shoulder away from player!
+				var push_side := signf(rel_lat)
+				if absf(push_side) < 0.1:
+					push_side = -dir_s # Outer shoulder side
+				var p_spd := maxf(6.0, player_vehicle.speed_mps)
+				entry["knock_lat_vel"] = push_side * (8.5 + p_spd * 0.35)
+				entry["knock_fwd_vel"] = clampf(player_vehicle.linear_velocity.dot(fwd_hit) * 0.75, -14.0, 22.0)
+				entry["hit_yaw"] = push_side * 0.42
+				entry["ghost_timer"] = 2.4
+				entry["impact_delay"] = 0.045
+				if player_vehicle.is_nitro_active:
+					player_vehicle.add_nitro(15.0)
+
+		# Proactive oncoming traffic swerve when player is in oncoming lane within 30m!
+		if player_vehicle != null and ghost_t <= 0.0 and dir_s < 0.0 and d2_to_player < 900.0 and d2_to_player > 25.0:
+			var st_ev := _sample_station_by_dist(float(entry["dist"]))
+			var rel_lat_ev := (body.global_position - player_pos).dot(st_ev["left"] as Vector3)
+			if absf(rel_lat_ev) < 2.8:
+				var swerve_dir := 1.0 if rel_lat_ev >= -0.2 else -1.0
+				entry["nudge_lat"] = lerpf(float(entry["nudge_lat"]), swerve_dir * 2.2, minf(1.0, delta * 3.5))
+
+		var k_lat := float(entry["knock_lat_vel"])
+		var k_fwd := float(entry["knock_fwd_vel"])
+		entry["nudge_lat"] = clampf(float(entry["nudge_lat"]) + k_lat * delta, -4.6, 4.6)
+		entry["knock_lat_vel"] = lerpf(k_lat, 0.0, minf(1.0, delta * 4.5))
+		entry["knock_fwd_vel"] = lerpf(k_fwd, 0.0, minf(1.0, delta * 3.8))
+		entry["hit_yaw"] = lerpf(float(entry["hit_yaw"]), 0.0, minf(1.0, delta * 3.2))
+
+		if ghost_t <= 0.0:
+			entry["nudge_lat"] = lerpf(float(entry["nudge_lat"]), 0.0, minf(1.0, delta * 1.6))
+
+		# When recently hit (ghost_t > 0), stop traffic engine drive so oncoming cars NEVER push into player!
+		var eff_drive := (dir_s * spd) if ghost_t <= 0.0 else 0.0
+		if ghost_t <= 0.0 and d2_to_player < 49.0 and dir_s < 0.0:
+			eff_drive *= 0.25 # Oncoming driver brakes hard when close!
+
+		var d_new := float(entry["dist"]) + (eff_drive + k_fwd) * delta
+
+		if _is_loop:
+			d_new = fposmod(d_new, _total_len)
+			if player_vehicle != null and ghost_t <= 0.0:
+				var rel_d := fposmod(d_new - player_dist + _total_len * 0.5, _total_len) - _total_len * 0.5
+				if rel_d < -160.0:
+					d_new = fposmod(player_dist + _rng.randf_range(165.0, 265.0), _total_len)
+				elif rel_d > 300.0:
+					d_new = fposmod(player_dist + _rng.randf_range(100.0, 195.0), _total_len)
+		else:
+			var max_active_d := _race_len + 180.0
+			if player_vehicle != null and ghost_t <= 0.0:
+				if d_new < player_dist - 150.0:
+					d_new = clampf(player_dist + _rng.randf_range(160.0, 260.0), 55.0, max_active_d)
+				elif d_new > player_dist + 290.0:
+					d_new = clampf(player_dist + _rng.randf_range(95.0, 185.0), 55.0, max_active_d)
+
+			if d_new > max_active_d:
+				d_new = 55.0
+			elif d_new < 50.0:
+				d_new = max_active_d - 10.0
 
 		entry["dist"] = d_new
 		_position_traffic_vehicle(entry)
 
 
 func _sample_station_by_dist(dist_m: float) -> Dictionary:
-	var f_idx := clampf(float(_apron_offset) + dist_m / MountainTerrainBuilder.STEP_METERS, 0.0, float(_stations.size() - 1))
+	var eff_d := fposmod(dist_m, _total_len) if _is_loop else dist_m
+	var f_idx := clampf(float(_apron_offset) + eff_d / MountainTerrainBuilder.STEP_METERS, 0.0, float(_stations.size() - 1))
 	var i0 := clampi(int(floor(f_idx)), 0, _stations.size() - 1)
 	var i1 := clampi(i0 + 1, 0, _stations.size() - 1)
 	var u := f_idx - float(i0)
@@ -245,7 +329,7 @@ func _position_traffic_vehicle(entry: Dictionary) -> void:
 	var hw := float(st["hw"])
 	# Right-hand traffic convention: forward (+1) drives on -left side; oncoming (-1) drives on +left side
 	var lat := (-dir_s) * (hw * float(entry["lane_frac"])) + float(entry["nudge_lat"])
-	lat = clampf(lat, -hw + 1.8, hw - 1.8)
+	lat = clampf(lat, -hw + 0.85, hw - 0.85)
 
 	var pos: Vector3 = (st["pos"] as Vector3) + (st["left"] as Vector3) * lat
 	pos.y += sin(float(st["camber"])) * lat
@@ -255,7 +339,11 @@ func _position_traffic_vehicle(entry: Dictionary) -> void:
 	var car_fwd: Vector3 = (st["fwd"] as Vector3) * dir_s
 	var car_left: Vector3 = (st["left"] as Vector3) * dir_s
 	var car_up: Vector3 = (st["up"] as Vector3)
-	body.global_transform = Transform3D(Basis(car_left, car_up, car_fwd).orthonormalized(), pos)
+	var base_b := Basis(car_left, car_up, car_fwd).orthonormalized()
+	var hit_yaw := float(entry.get("hit_yaw", 0.0))
+	if absf(hit_yaw) > 0.001:
+		base_b = base_b * Basis(Vector3.UP, hit_yaw)
+	body.global_transform = Transform3D(base_b.orthonormalized(), pos)
 
 
 func _spawn_map_obstacles_and_interactive_props() -> void:
@@ -278,7 +366,7 @@ func _spawn_map_obstacles_and_interactive_props() -> void:
 		var otype := String(oz.get("type", "construction"))
 		var side_s := float(oz.get("side", 1.0))
 
-		var st := _sample_station_by_dist(t * _total_len)
+		var st := _sample_station_by_dist(t * _race_len)
 		# Keep bridges and deep water crossings obstacle-free so cars never get wedged on spans!
 		if float(st["water_y"]) > -900.0:
 			continue

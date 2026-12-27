@@ -15,12 +15,14 @@ signal finish_reached()
 const STEP_METERS := 2.5
 const CROSS_COUNT := 19
 const APRON_BACK_METERS := 16.0
+const RUNOFF_AHEAD_METERS := 260.0
 
 static var _shared_detail_tex: ImageTexture
 static var _soft_mist_tex: ImageTexture
 
 var level_data: Dictionary = {}
 var road_curve: Curve3D
+var race_route_length: float = 1200.0
 var total_road_length: float = 1200.0
 var spawn_transform: Transform3D = Transform3D.IDENTITY
 var terrain_shader_mat: ShaderMaterial
@@ -228,19 +230,93 @@ func _process(delta: float) -> void:
 func _build_smooth_curve() -> void:
 	road_curve = Curve3D.new()
 	road_curve.bake_interval = 1.25
-	var pts: Array = level_data.get("waypoints", [])
-	var n := pts.size()
-	for i in range(n):
-		var p: Vector3 = pts[i]
-		var prev_p: Vector3 = pts[maxi(0, i - 1)]
-		var next_p: Vector3 = pts[mini(n - 1, i + 1)]
-		var tangent := (next_p - prev_p) * 0.28
+	var raw_pts: Array = level_data.get("waypoints", [])
+	var outbound_pts: Array[Vector3] = []
+	for p_v in raw_pts:
+		outbound_pts.append(p_v as Vector3)
+	if outbound_pts.size() < 2:
+		outbound_pts = [Vector3.ZERO, Vector3(0.0, 0.0, 200.0)]
+
+	# Measure exact outbound race route length first so all zone fractions (0..1) stay 100% aligned
+	var out_curve := Curve3D.new()
+	out_curve.bake_interval = 1.25
+	var n_out := outbound_pts.size()
+	for i in range(n_out):
+		var p_o: Vector3 = outbound_pts[i]
+		var prev_o: Vector3 = outbound_pts[maxi(0, i - 1)]
+		var next_o: Vector3 = outbound_pts[mini(n_out - 1, i + 1)]
+		var tan_o := (next_o - prev_o) * 0.28
 		if i <= 1:
-			tangent.y = 0.0
-		var in_h := -tangent if i > 0 else Vector3.ZERO
-		var out_h := tangent if i < n - 1 else Vector3.ZERO
-		road_curve.add_point(p, in_h, out_h)
-	total_road_length = maxf(120.0, road_curve.get_baked_length())
+			tan_o.y = 0.0
+		out_curve.add_point(p_o, -tan_o if i > 0 else Vector3.ZERO, tan_o if i < n_out - 1 else Vector3.ZERO)
+	race_route_length = maxf(120.0, out_curve.get_baked_length())
+
+	if not free_roam_mode:
+		road_curve = out_curve
+		total_road_length = race_route_length
+		return
+
+	# FREE-ROAM CLOSED 360° CIRCUIT LOOP:
+	# Sweeps away from ocean_side so coastal oceans stay 100% around the outer perimeter of the island/peninsula,
+	# maintains >500m lateral separation (>2x the 230m terrain width) and R=260m curvature (>2.2x 115m half-width)
+	# so the terrain mesh never folds or overlaps, and welds C1-smoothly back into (0, 0, 0) heading +Z!
+	var ocean_side := int(level_data.get("ocean_side", 0))
+	var turn_x_sign := -float(ocean_side) if ocean_side != 0 else 1.0
+	var r_arc := 260.0
+	var p_end: Vector3 = outbound_pts[n_out - 1]
+	var z_top := p_end.z + 56.0
+
+	var loop_pts: Array[Vector3] = outbound_pts.duplicate()
+	loop_pts.append(Vector3(p_end.x, p_end.y, z_top))
+
+	# 1. Top 180° Panoramic Turnaround Arc (R = 260m, 8 segments)
+	var arc_segs := 8
+	for k in range(1, arc_segs + 1):
+		var theta := (float(k) / float(arc_segs)) * PI
+		var ax := p_end.x + turn_x_sign * r_arc * (1.0 - cos(theta))
+		var az := z_top + r_arc * sin(theta)
+		var ay := lerpf(p_end.y, p_end.y * 0.84, float(k) / float(arc_segs))
+		loop_pts.append(Vector3(ax, ay, az))
+
+	# 2. Scenic High-Speed Return Boulevard cruising back from z_top down to z = 0.0
+	var x_ret_start := p_end.x + turn_x_sign * (r_arc * 2.0)
+	var x_ret_end := turn_x_sign * (r_arc * 2.0)
+	var ret_segs := 10
+	for m in range(1, ret_segs):
+		var u := float(m) / float(ret_segs)
+		var smooth_u := u * u * (3.0 - 2.0 * u)
+		var rx := lerpf(x_ret_start, x_ret_end, smooth_u) + turn_x_sign * sin(u * PI) * 34.0
+		var rz := lerpf(z_top, 0.0, u)
+		var descent_u := clampf(u / 0.90, 0.0, 1.0)
+		var descent_s := descent_u * descent_u * (3.0 - 2.0 * descent_u)
+		var ry := (p_end.y * 0.84) * (1.0 - descent_s)
+		loop_pts.append(Vector3(rx, ry, rz))
+
+	loop_pts.append(Vector3(x_ret_end, 0.0, 0.0))
+
+	# 3. Bottom 180° Harbor / Skyline Entry Arc welding smoothly back into (0, 0, 0) heading +Z
+	for k in range(1, arc_segs):
+		var theta := (float(k) / float(arc_segs)) * PI
+		var bx := turn_x_sign * r_arc * (1.0 + cos(theta))
+		var bz := -r_arc * sin(theta)
+		loop_pts.append(Vector3(bx, 0.0, bz))
+
+	var m_total := loop_pts.size()
+	for i in range(m_total):
+		var p_c: Vector3 = loop_pts[i]
+		var prev_c: Vector3 = loop_pts[(i - 1 + m_total) % m_total]
+		var next_c: Vector3 = loop_pts[(i + 1) % m_total]
+		var tan_c := (next_c - prev_c) * 0.28
+		if i <= 1 or i >= m_total - 2:
+			tan_c.y = 0.0
+		if i == 0:
+			tan_c = Vector3(0.0, 0.0, 14.0)
+		road_curve.add_point(p_c, -tan_c, tan_c)
+
+	# Close the Curve3D back onto loop_pts[0] with identical C1 tangent!
+	var close_tan := Vector3(0.0, 0.0, 14.0)
+	road_curve.add_point(loop_pts[0], -close_tan, close_tan)
+	total_road_length = maxf(race_route_length + 600.0, road_curve.get_baked_length())
 
 
 func _sample_stations() -> void:
@@ -262,7 +338,7 @@ func _sample_stations() -> void:
 	p_fwd0 = p_fwd0.normalized()
 	var p_left0 := Vector3.UP.cross(p_fwd0).normalized()
 
-	var apron_steps := int(ceil(APRON_BACK_METERS / STEP_METERS))
+	var apron_steps := 0 if free_roam_mode else int(ceil(APRON_BACK_METERS / STEP_METERS))
 	_apron_station_offset = apron_steps
 	var running_idx := 0
 
@@ -294,25 +370,43 @@ func _sample_stations() -> void:
 		})
 		running_idx += 1
 
-	var main_count := int(ceil((total_road_length + 18.0) / STEP_METERS)) + 1
-	var p_end := road_curve.sample_baked(total_road_length)
-	var p_end_fwd := (p_end - road_curve.sample_baked(maxf(0.0, total_road_length - 3.0))).normalized()
+	var main_count := (int(roundf(total_road_length / STEP_METERS)) + 1) if free_roam_mode else (int(ceil((race_route_length + RUNOFF_AHEAD_METERS) / STEP_METERS)) + 1)
+	var p_end := road_curve.sample_baked(race_route_length)
+	var p_end_fwd := (p_end - road_curve.sample_baked(maxf(0.0, race_route_length - 3.0))).normalized()
 	p_end_fwd.y = 0.0
 	if p_end_fwd.length_squared() < 0.1:
 		p_end_fwd = Vector3(0, 0, 1)
 	p_end_fwd = p_end_fwd.normalized()
+	var p_end_left := Vector3.UP.cross(p_end_fwd).normalized()
 
 	for i in range(main_count):
-		var raw_dist := float(i) * STEP_METERS
+		var raw_dist := ((float(i) / float(maxi(1, main_count - 1))) * total_road_length) if free_roam_mode else (float(i) * STEP_METERS)
 		var dist := minf(raw_dist, total_road_length)
-		var t := dist / total_road_length
-		var pos := road_curve.sample_baked(dist)
+		var t := raw_dist / maxf(1.0, race_route_length)
+		var pos: Vector3
 		var fwd: Vector3
-		if raw_dist > total_road_length:
-			pos = p_end + p_end_fwd * (raw_dist - total_road_length)
-			fwd = p_end_fwd
+
+		if free_roam_mode:
+			var wrapped_d := fposmod(dist, total_road_length)
+			if i == main_count - 1:
+				pos = p0
+			else:
+				pos = road_curve.sample_baked(wrapped_d)
+			var ahead_d := fposmod(wrapped_d + 1.8, total_road_length)
+			var behind_d := fposmod(wrapped_d - 1.8, total_road_length)
+			fwd = (road_curve.sample_baked(ahead_d) - road_curve.sample_baked(behind_d)).normalized()
+			if fwd.length_squared() < 0.1 or i == 0 or i == main_count - 1:
+				fwd = p_fwd0
+		elif raw_dist > race_route_length:
+			# Smooth 260m scenic post-finish highway continuation so Race Mode never shows a cut-off road edge!
+			var extra_d := raw_dist - race_route_length
+			var sweep_lat := (1.0 - cos(extra_d * 0.0065)) * 22.0
+			var d_lat := sin(extra_d * 0.0065) * (22.0 * 0.0065)
+			pos = p_end + p_end_fwd * extra_d + p_end_left * sweep_lat
+			fwd = (p_end_fwd + p_end_left * d_lat).normalized()
 		else:
-			var ahead_d := minf(total_road_length, dist + 1.8)
+			pos = road_curve.sample_baked(dist)
+			var ahead_d := minf(race_route_length, dist + 1.8)
 			var behind_d := maxf(0.0, dist - 1.8)
 			fwd = (road_curve.sample_baked(ahead_d) - road_curve.sample_baked(behind_d)).normalized()
 			if fwd.length_squared() < 0.1:
@@ -383,8 +477,8 @@ func _sample_stations() -> void:
 				var local_u := (t - bs) / maxf(0.001, be - bs)
 				var gorge_prof := sin(clampf(local_u, 0.0, 1.0) * PI)
 				var g_depth := float(bz.get("gorge_depth", 3.4))
-				var s_pos := road_curve.sample_baked(bs * total_road_length)
-				var e_pos := road_curve.sample_baked(be * total_road_length)
+				var s_pos := road_curve.sample_baked(bs * race_route_length)
+				var e_pos := road_curve.sample_baked(be * race_route_length)
 				deck_y = lerpf(s_pos.y, e_pos.y, local_u)
 				carved_pos.y = deck_y - g_depth * pow(gorge_prof, 0.62)
 				water_surface_y = deck_y - g_depth * 0.42
@@ -402,8 +496,8 @@ func _sample_stations() -> void:
 					var channel_profile := sin(clampf(local_u, 0.0, 1.0) * PI)
 					var max_d := float(wz.get("depth", 0.45))
 					water_depth = max_d * pow(channel_profile, 0.65)
-					var s_pos := road_curve.sample_baked(s * total_road_length)
-					var e_pos := road_curve.sample_baked(e * total_road_length)
+					var s_pos := road_curve.sample_baked(s * race_route_length)
+					var e_pos := road_curve.sample_baked(e * race_route_length)
 					water_surface_y = minf(s_pos.y, e_pos.y) + 0.08
 					var flow_sgn := float(wz.get("flow_side", 1.0))
 					var flow_spd := float(wz.get("flow_speed", 2.0))
@@ -418,7 +512,10 @@ func _sample_stations() -> void:
 						water_surface_y = carved_pos.y + water_depth
 					deck_y = carved_pos.y
 
-		var end_pad_fade := smoothstep(0.03, 0.08, t) * (1.0 - smoothstep(0.94, 0.985, t))
+		var end_pad_fade := smoothstep(0.03, 0.08, t) * (1.0 if free_roam_mode else (1.0 - smoothstep(0.94, 0.985, t)))
+		if free_roam_mode:
+			var loop_u := dist / maxf(1.0, total_road_length)
+			end_pad_fade = smoothstep(0.015, 0.05, loop_u) * (1.0 - smoothstep(0.95, 0.985, loop_u))
 		if bridge_zone_id >= 0 or in_tunnel or is_frozen_ice:
 			end_pad_fade = 0.0
 
@@ -590,6 +687,11 @@ func _generate_terrain_mesh_and_collider(wetness_override: float) -> void:
 			v_row[j] = wpos
 			c_row[j] = col
 
+		if free_roam_mode and s_idx == _stations.size() - 1 and not _terrain_rows_verts.is_empty():
+			v_row = _terrain_rows_verts[0].duplicate()
+			l_row = _terrain_rows_lats[0].duplicate()
+			c_row = rows_colors[0].duplicate()
+
 		_terrain_rows_verts.append(v_row)
 		_terrain_rows_lats.append(l_row)
 		rows_colors.append(c_row)
@@ -722,14 +824,21 @@ func _spawn_shortcut_divider_islands() -> void:
 
 
 func _spawn_start_paddock_barrier() -> void:
-	var st_back := _get_station_at_dist(-9.5)
-	var b_pos: Vector3 = st_back["pos"]
-	var b_fwd: Vector3 = st_back["fwd"]
-	var b_left: Vector3 = st_back["left"]
-	var hw := float(st_back["half_width"]) + 4.0
+	if free_roam_mode:
+		return # Closed 360° Free-Roam circuit has zero barriers blocking the continuous loop!
+
+	_spawn_transverse_rally_barrier(_get_station_at_dist(-9.5), "StartPaddockRearBarrier")
+	_spawn_transverse_rally_barrier(_get_station_at_dist(race_route_length + RUNOFF_AHEAD_METERS - 14.0), "EndRunoffSafetyBarrier")
+
+
+func _spawn_transverse_rally_barrier(st_ref: Dictionary, node_name: String) -> void:
+	var b_pos: Vector3 = st_ref["pos"]
+	var b_fwd: Vector3 = st_ref["fwd"]
+	var b_left: Vector3 = st_ref["left"]
+	var hw := float(st_ref["half_width"]) + 4.0
 
 	var wall_body := StaticBody3D.new()
-	wall_body.name = "StartPaddockRearBarrier"
+	wall_body.name = node_name
 	wall_body.global_transform = Transform3D(Basis(b_left, Vector3.UP, b_fwd).orthonormalized(), b_pos)
 
 	var col := CollisionShape3D.new()
@@ -1143,10 +1252,26 @@ func _generate_distant_360_horizon_peaks() -> void:
 	mat.albedo_texture = WorldArchitectureBuilder.get_tex(r_prefix + "_albedo.png")
 	mat.roughness = 0.92
 
-	var center_station := _get_station_at_dist(total_road_length * 0.5)
-	var hub: Vector3 = center_station["pos"]
+	var min_x := INF; var max_x := -INF
+	var min_z := INF; var max_z := -INF
+	var sum_y := 0.0
+	for st_item in _stations:
+		var sp: Vector3 = st_item["pos"]
+		min_x = minf(min_x, sp.x); max_x = maxf(max_x, sp.x)
+		min_z = minf(min_z, sp.z); max_z = maxf(max_z, sp.z)
+		sum_y += sp.y
+	var avg_y := sum_y / float(maxi(1, _stations.size()))
+	var hub := Vector3((min_x + max_x) * 0.5, avg_y, (min_z + max_z) * 0.5)
+	var max_station_r := 0.0
+	for st_item in _stations:
+		var sp: Vector3 = st_item["pos"]
+		var dx := sp.x - hub.x
+		var dz := sp.z - hub.z
+		max_station_r = maxf(max_station_r, sqrt(dx * dx + dz * dz))
+
+	var center_station := _get_station_at_dist(race_route_length * 0.5)
 	var ocean_dir: Vector3 = center_station["left"] * float(ocean_side)
-	var min_safe_radius := maxf(1050.0, total_road_length * 0.78)
+	var min_safe_radius := maxf(1050.0, max_station_r + 390.0)
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1212,7 +1337,7 @@ func _spawn_verge_rock_scenery() -> void:
 		for k in range(cnt):
 			var frac := float(k + 0.5) / float(maxi(1, cnt))
 			var t := clampf(lerpf(s_t, e_t, frac), 0.08, 0.92)
-			var st := _get_station_at_dist(t * total_road_length)
+			var st := _get_station_at_dist(t * race_route_length)
 			if int(st["bridge_zone_id"]) >= 0 or int(st["water_zone_id"]) >= 0 or bool(st.get("in_tunnel", false)):
 				continue
 			var hw := float(st["half_width"])
@@ -1531,24 +1656,33 @@ func _spawn_start_checkpoints_finish_and_multimesh_coins() -> void:
 	add_child(gameplay_root)
 
 	var start_st := _get_station_at_dist(14.0)
-	gameplay_root.add_child(_create_gantry_arch(start_st, Color(0.08, 0.72, 1.0), false, -1))
+	gameplay_root.add_child(_create_gantry_arch(start_st, Color(0.08, 0.72, 1.0), free_roam_mode, 998 if free_roam_mode else -1))
 
 	var cp_fracs: Array = level_data.get("checkpoint_fractions", [0.25, 0.50, 0.75])
 	for idx in range(cp_fracs.size()):
-		var d := clampf(float(cp_fracs[idx]), 0.10, 0.92) * total_road_length
+		var d := clampf(float(cp_fracs[idx]), 0.10, 0.92) * race_route_length
 		var cp_st := _get_station_at_dist(d)
 		gameplay_root.add_child(_create_gantry_arch(cp_st, Color(1.0, 0.72, 0.12), true, idx))
 
-	var fin_st := _get_station_at_dist(total_road_length * 0.965)
+	var fin_st := _get_station_at_dist(race_route_length * 0.965)
 	gameplay_root.add_child(_create_gantry_arch(fin_st, Color(0.14, 0.94, 0.48), true, 999))
 
-	var clusters := int(level_data.get("coin_clusters", 16))
+	if free_roam_mode and total_road_length > race_route_length + 300.0:
+		# Extra Return-Boulevard Nitro Checkpoints so RESET on the return highway stays right on the return boulevard!
+		for r_idx in range(2):
+			var rd := lerpf(race_route_length + 140.0, total_road_length - 160.0, float(r_idx + 1) / 3.0)
+			var r_st := _get_station_at_dist(rd)
+			gameplay_root.add_child(_create_gantry_arch(r_st, Color(0.18, 0.86, 1.0), true, 50 + r_idx))
+
+	var clusters := int(level_data.get("coin_clusters", 16)) * (2 if free_roam_mode else 1)
+	var coin_span_len := total_road_length if free_roam_mode else race_route_length
+	var max_coin_frac := 0.97 if free_roam_mode else 0.94
 	for c in range(clusters):
-		var base_t := lerpf(0.08, 0.91, float(c) / float(maxi(1, clusters - 1)))
+		var base_t := lerpf(0.06, 0.92 if not free_roam_mode else 0.95, float(c) / float(maxi(1, clusters - 1)))
 		var lane_offset := _rng.randf_range(-3.2, 3.2)
 		for sub in range(3):
-			var d := (base_t + float(sub) * 0.009) * total_road_length
-			if d >= total_road_length * 0.94:
+			var d := (base_t + float(sub) * 0.007) * coin_span_len
+			if d >= coin_span_len * max_coin_frac:
 				continue
 			var st := _get_station_at_dist(d)
 			var st_pos: Vector3 = st["pos"]
@@ -1657,9 +1791,17 @@ func _create_gantry_arch(st: Dictionary, banner_color: Color, with_trigger: bool
 		trigger.body_entered.connect(func(body: Node3D) -> void:
 			if not (body is OffroadVehicle) or body.get_meta("is_remote_peer", false):
 				return
+			if cp_id == 998 and free_roam_mode:
+				# Completed a full 360° Free-Roam circuit lap — reset lap checkpoints & respawn coins if summit was visited!
+				if _activated_checkpoints.has(999):
+					_activated_checkpoints.clear()
+					_coin_collected_flags.fill(0)
+					(body as OffroadVehicle).add_nitro(100.0)
+					checkpoint_reached.emit(98, respawn_xf)
+				return
 			if cp_id == 999:
 				if free_roam_mode:
-					# In Free-Roam / Exploration mode, crossing the summit gate refills Nitro & loops or lets you explore freely!
+					_activated_checkpoints[999] = true
 					(body as OffroadVehicle).add_nitro(100.0)
 					checkpoint_reached.emit(99, respawn_xf)
 					return
@@ -1690,7 +1832,8 @@ func _get_station_at_dist(dist_m: float) -> Dictionary:
 			"water_zone_id": -1, "bridge_zone_id": -1, "water_surface_y": -9999.0, "water_flow": Vector3.ZERO,
 			"roughness": 0.04
 		}
-	var idx := clampi(_apron_station_offset + int(roundf(dist_m / STEP_METERS)), 0, _stations.size() - 1)
+	var eff_d := fposmod(dist_m, total_road_length) if free_roam_mode else dist_m
+	var idx := clampi(_apron_station_offset + int(roundf(eff_d / STEP_METERS)), 0, _stations.size() - 1)
 	return _stations[idx]
 
 
@@ -1711,19 +1854,28 @@ func _find_nearest_station_fast(world_pos: Vector3, hint_idx: int) -> Dictionary
 	var n := _stations.size()
 	if n == 0:
 		return _get_station_at_dist(0.0)
-	var center_i := clampi(hint_idx, 0, n - 1)
+	var center_i := posmod(hint_idx, n) if free_roam_mode else clampi(hint_idx, 0, n - 1)
 	var best_i := center_i
 	var c_st := _stations[center_i]
 	var best_d2 := world_pos.distance_squared_to(Vector3(c_st["pos"].x, float(c_st["deck_y"]), c_st["pos"].z))
 
-	var lo := maxi(0, center_i - 14)
-	var hi := mini(n - 1, center_i + 14)
-	for i in range(lo, hi + 1):
-		var st := _stations[i]
-		var d2 := world_pos.distance_squared_to(Vector3(st["pos"].x, float(st["deck_y"]), st["pos"].z))
-		if d2 < best_d2:
-			best_d2 = d2
-			best_i = i
+	if free_roam_mode:
+		for off in range(-16, 17):
+			var i := posmod(center_i + off, n)
+			var st := _stations[i]
+			var d2 := world_pos.distance_squared_to(Vector3(st["pos"].x, float(st["deck_y"]), st["pos"].z))
+			if d2 < best_d2:
+				best_d2 = d2
+				best_i = i
+	else:
+		var lo := maxi(0, center_i - 14)
+		var hi := mini(n - 1, center_i + 14)
+		for i in range(lo, hi + 1):
+			var st := _stations[i]
+			var d2 := world_pos.distance_squared_to(Vector3(st["pos"].x, float(st["deck_y"]), st["pos"].z))
+			if d2 < best_d2:
+				best_d2 = d2
+				best_i = i
 
 	if best_d2 > 900.0:
 		best_i = find_exact_station_index(world_pos)
@@ -1777,13 +1929,16 @@ func get_progress_info(world_pos: Vector3, hint_idx: int = 0) -> Dictionary:
 	if _stations.is_empty():
 		return {"distance_m": 0.0, "total_m": 1200.0, "progress": 0.0, "altitude_m": world_pos.y, "fell_off_cliff": false, "station_idx": 0}
 	var st := _find_nearest_station_fast(world_pos, hint_idx)
-	var fine_offset := clampf(float(st["dist"]) + (world_pos - st["pos"]).dot(st["fwd"]), 0.0, total_road_length)
+	var raw_off: float = float(st["dist"]) + (world_pos - (st["pos"] as Vector3)).dot(st["fwd"] as Vector3)
+	var fine_offset: float = fposmod(raw_off, total_road_length) if free_roam_mode else clampf(raw_off, 0.0, race_route_length)
+	var disp_total := total_road_length if free_roam_mode else race_route_length
+	var prog_denom := maxf(1.0, total_road_length if free_roam_mode else (race_route_length * 0.965))
 	var road_pos: Vector3 = st["pos"]
 	var fell := (world_pos.y < minf(road_pos.y, float(st["deck_y"])) - 36.0)
 	return {
 		"distance_m": fine_offset,
-		"total_m": total_road_length,
-		"progress": clampf(fine_offset / maxf(1.0, total_road_length * 0.965), 0.0, 1.0),
+		"total_m": disp_total,
+		"progress": clampf(fine_offset / prog_denom, 0.0, 1.0),
 		"altitude_m": world_pos.y,
 		"road_y": float(st["deck_y"]),
 		"in_tunnel": bool(st.get("in_tunnel", false)),

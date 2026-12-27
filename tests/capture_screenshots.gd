@@ -83,16 +83,81 @@ func _capture_aaa_worlds_and_cockpit() -> void:
 	await _run_world_shot(0, "porsche", tun_start, 28, false, 0, 0.0, "v4_07_alpine_lighted_tunnel.png")
 
 	# Shot 8: Dubai 6-Lane Super-Highway — Supertall Glass Towers, Golden Sunset & Moving Traffic!
-	await _run_world_shot(3, "bugatti", 0.24, 36, true, 4, 0.0, "v4_08_dubai_super_highway.png")
+	await _run_world_shot(3, "bugatti", 0.24, 36, true, 4, 0.0, "v4_08_dubai_super_highway.png", false)
 
 	# Shot 9: Amazon Jungle — Dense Multi-Canopy Rainforest, Suspension Bridge & Cascading Waterfall!
 	var jungle_lv := LevelCatalog.get_level(4)
 	var jb_start := float((jungle_lv["bridge_zones"][0] as Dictionary)["start"]) - 0.014
-	await _run_world_shot(4, "rolls_royce", jb_start, 34, false, 0, 0.0, "v4_09_amazon_jungle_waterfall.png")
+	await _run_world_shot(4, "rolls_royce", jb_start, 34, false, 0, 0.0, "v4_09_amazon_jungle_waterfall.png", false)
+
+	# Exact Reproduction & Verification of User Smartphone Report:
+	# Titan Raptor R 4x4 (green pickup) on Map 4 • Dubai Highway • FREE ROAM right at 1572m across ALL 5 Camera Modes!
+	await _capture_dubai_freeroam_1572m_all_5_cams()
 
 
-func _run_world_shot(map_idx: int, vid: String, start_frac: float, drive_frames: int, fire_nitro: bool, cam_mode: int, extra_steer: float, out_name: String) -> void:
-	GameState.select_biome_map(map_idx, false)
+func _capture_dubai_freeroam_1572m_all_5_cams() -> void:
+	GameState.select_biome_map(3, true) # Map 4: Dubai Highway, FREE ROAM = true!
+	GameState.selected_vehicle_id = "pickup" # Green Titan Raptor R 4x4 from user's screenshots
+	GameState.selected_weather_override = "default"
+	GameState.update_setting("camera_distance_preset", 0)
+
+	var gw_scene: PackedScene = load("res://scenes/game_world.tscn")
+	var gw: GameWorld = gw_scene.instantiate() as GameWorld
+	add_child(gw)
+	gw._countdown_remaining = 0.0
+	gw.vehicle.controls_enabled = true
+	gw.hud.qa_override_active = true
+	for f in range(14):
+		await get_tree().physics_frame
+
+	# Place right at race_route_length (1572m — exact distance in user's Photo 1 & Photo 2!)
+	var target_d := gw.terrain_builder.race_route_length - 12.0
+	var st := gw.terrain_builder._get_station_at_dist(target_d)
+	var s_pos: Vector3 = st["pos"]
+	var s_fwd: Vector3 = st["fwd"]
+	var s_left: Vector3 = st["left"]
+	var s_up: Vector3 = s_fwd.cross(s_left).normalized()
+	gw.vehicle.global_transform = Transform3D(Basis(s_left, s_up, s_fwd).orthonormalized(), Vector3(s_pos.x, float(st["deck_y"]) + 0.88, s_pos.z))
+	gw._progress_hint_idx = gw.terrain_builder.find_exact_station_index(gw.vehicle.global_position)
+	gw.vehicle.station_hint_idx = gw._progress_hint_idx
+
+	gw.hud.qa_throttle = 0.85
+	gw.hud.qa_nitro = 0.0
+	for f in range(24):
+		var p_info := gw.terrain_builder.get_progress_info(gw.vehicle.global_position, gw._progress_hint_idx)
+		var look_st := gw.terrain_builder._get_station_at_dist(float(p_info["distance_m"]) + 16.0)
+		var look_pos := Vector3(look_st["pos"].x, float(look_st["deck_y"]), look_st["pos"].z)
+		var to_target: Vector3 = (look_pos - gw.vehicle.global_position).normalized()
+		var left_err := to_target.dot(gw.vehicle.global_transform.basis.x.normalized())
+		gw.hud.qa_steer = clampf(-left_err * 2.1, -1.0, 1.0)
+		await get_tree().physics_frame
+
+	# Dismiss initial map toast so top sky & road curvature are 100% clear
+	gw.hud._toast_lbl.visible = false
+
+	var cam_shots := [
+		[0, "v41_cam0_chase_dubai_freeroam_1572m.png"],
+		[1, "v41_cam1_close_dubai_freeroam_1572m.png"],
+		[2, "v41_cam2_hood_dubai_freeroam_1572m.png"],
+		[3, "v41_cam3_cockpit_dubai_freeroam_1572m.png"],
+		[4, "v41_cam4_cinema_dubai_freeroam_1572m.png"],
+	]
+	for entry in cam_shots:
+		var c_idx: int = int(entry[0])
+		var f_name: String = String(entry[1])
+		gw.chase_camera.set_preset_index(c_idx, true)
+		gw.chase_camera.snap_immediately()
+		for k in range(6):
+			await get_tree().physics_frame
+		await _wait_frames(3)
+		await _save_shot(f_name)
+
+	gw.queue_free()
+	await _wait_frames(6)
+
+
+func _run_world_shot(map_idx: int, vid: String, start_frac: float, drive_frames: int, fire_nitro: bool, cam_mode: int, extra_steer: float, out_name: String, free_roam: bool = false) -> void:
+	GameState.select_biome_map(map_idx, free_roam)
 	GameState.selected_vehicle_id = vid
 	GameState.selected_weather_override = "default"
 	GameState.update_setting("camera_distance_preset", cam_mode)
@@ -106,7 +171,7 @@ func _run_world_shot(map_idx: int, vid: String, start_frac: float, drive_frames:
 	for f in range(16):
 		await get_tree().physics_frame
 
-	var st := gw.terrain_builder._get_station_at_dist(gw.terrain_builder.total_road_length * start_frac)
+	var st := gw.terrain_builder._get_station_at_dist(gw.terrain_builder.race_route_length * start_frac)
 	var s_pos: Vector3 = st["pos"]
 	var s_fwd: Vector3 = st["fwd"]
 	var s_left: Vector3 = st["left"]
@@ -123,7 +188,7 @@ func _run_world_shot(map_idx: int, vid: String, start_frac: float, drive_frames:
 
 	for f in range(drive_frames):
 		var p_info := gw.terrain_builder.get_progress_info(gw.vehicle.global_position, gw._progress_hint_idx)
-		var look_st := gw.terrain_builder._get_station_at_dist(minf(gw.terrain_builder.total_road_length, float(p_info["distance_m"]) + 15.0))
+		var look_st := gw.terrain_builder._get_station_at_dist(float(p_info["distance_m"]) + 15.0)
 		var look_pos := Vector3(look_st["pos"].x, float(look_st["deck_y"]), look_st["pos"].z)
 		var to_target: Vector3 = (look_pos - gw.vehicle.global_position).normalized()
 		var left_err := to_target.dot(gw.vehicle.global_transform.basis.x.normalized())
