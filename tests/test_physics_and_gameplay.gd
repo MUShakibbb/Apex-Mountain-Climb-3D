@@ -168,25 +168,29 @@ func _test_3_real_3d_nitro_boost_physics_and_flames() -> void:
 		"Nitro Tank Automatic Regeneration",
 		"Recharged %.1f%% -> %.1f%%" % [remaining_nos, v_nit.nitro_charge])
 
-	# Verify Crisp Asphalt-9 High-Speed Jump Fly Time (~0.5-0.6s instead of floaty >1.3s airtime!)
-	# Simulate a 155 km/h (43 m/s) 13° hill crest launch with Nitro active: v_y = +8.5 m/s!
+	# Verify Proportional 0.5x–0.6x Flight Time Reduction Relative to Previous 1G Physics!
+	# Launch at v_y = +8.5 m/s from y=1.35m (landing wheel contact around y≈0.88m, delta_y=+0.47m):
+	# Previous 1G (9.81 m/s²) flight time: T_1g = (8.5 + sqrt(8.5^2 + 2*9.81*0.47)) / 9.81 = 1.79s
+	# Target 0.50x–0.60x of previous flight time => 0.90s–1.07s!
 	v_nit.global_transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-11.0)), Vector3(6.0, 1.35, 0.0))
 	v_nit.linear_velocity = Vector3(0.0, 8.5, 42.0)
 	v_nit.angular_velocity = Vector3.ZERO
 	v_nit.nitro_input = 1.0
 	var max_air_s := 0.0
 	var landed_clean := false
-	for f in range(95):
+	for f in range(110):
 		await get_tree().physics_frame
 		if v_nit.airtime_sec > max_air_s:
 			max_air_s = v_nit.airtime_sec
-		if max_air_s > 0.20 and v_nit.grounded_wheel_count >= 3 and v_nit.global_transform.basis.y.y > 0.85:
+		if max_air_s > 0.30 and v_nit.grounded_wheel_count >= 3 and v_nit.global_transform.basis.y.y > 0.85:
 			landed_clean = true
 			break
 
-	_assert_true(max_air_s >= 0.30 and max_air_s <= 0.65 and landed_clean,
-		"Crisp 0.5-0.6s High-Speed Crest Jump Airtime & Flat Landing [Zero Floaty Flight]",
-		"PeakAirtime=%.2fs (was >1.7s at 1G), LandedFlat=%s" % [max_air_s, str(landed_clean)])
+	var prev_1g_flight_s := (8.5 + sqrt(8.5 * 8.5 + 2.0 * 9.81 * 0.47)) / 9.81
+	var flight_ratio := max_air_s / prev_1g_flight_s
+	_assert_true(flight_ratio >= 0.48 and flight_ratio <= 0.60 and landed_clean,
+		"Proportional 0.5x–0.6x Flight Time Reduction vs Previous 1G Physics & Flat Landing",
+		"Airtime=%.2fs vs Prev1G=%.2fs (Ratio=%.2fx), LandedFlat=%s" % [max_air_s, prev_1g_flight_s, flight_ratio, str(landed_clean)])
 
 	v_nit.queue_free()
 	arena.queue_free()

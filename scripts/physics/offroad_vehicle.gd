@@ -625,7 +625,7 @@ func _apply_chassis_nitro_and_water_forces(_delta: float, eff_throttle: float, e
 				thrust_dir = h_fwd.normalized()
 		apply_central_force(thrust_dir * (mass * nitro_acc * air_scale * top_taper))
 		if grounded_wheel_count >= 1:
-			apply_central_force(-up_dir * (mass * 4.4))
+			apply_central_force(-up_dir * (mass * 2.8))
 
 	# 2. Progressive anti-roll stabilization across front & rear axles
 	var arb := float(spec.get("anti_roll_stiffness", 16500.0))
@@ -643,30 +643,27 @@ func _apply_chassis_nitro_and_water_forces(_delta: float, eff_throttle: float, e
 		if right_axis.length_squared() > 0.01:
 			apply_torque(right_axis.normalized() * (mass * 12.5))
 
-	# 4. Supercar Ground-Effect Aero Downforce (glues tires firmly over high-speed crests & corners!)
-	if grounded_wheel_count >= 1 and speed_mps > 5.0:
-		var downforce := minf(mass * 7.2, 2.55 * speed_mps * speed_mps)
+	# 4. Grounded aerodynamic downforce (balanced so cars still catch exciting air off ramps & crests!)
+	if grounded_wheel_count >= 2 and speed_mps > 5.0:
+		var downforce := minf(mass * 4.4, 1.85 * speed_mps * speed_mps)
 		apply_central_force(-up_dir * downforce)
 
-	# 4b. Crisp 0.5–0.6s Airborne Gravity, Crest Launch Limiter & Air Attitude Leveling (eliminates floaty moon-jumps!)
+	# 4b. Proportional 0.5x–0.6x Flight-Time Airborne Gravity (~1.84G total = 9.81 + 8.2 m/s²):
+	#     Because projectile flight time T = 2*vy/g_eff, g_eff = 18.01 m/s² gives T_new ≈ 0.545 × T_old
+	#     proportionally across ALL jump heights (small hops, medium crests, and big Asphalt-9 jumps!)
 	if grounded_wheel_count == 0 and not is_in_water:
-		var air_extra_g := 16.2 + clampf((airtime_sec - 0.28) * 20.0, 0.0, 11.0)
-		var vert_down_accel := air_extra_g
-		if linear_velocity.y > 3.4:
-			# Soft-clamp excessive upward launch speed off high-speed crests for tight, realistic 0.5-0.6s supercar hops!
-			vert_down_accel += (linear_velocity.y - 3.4) * 5.8
-		apply_central_force(Vector3.DOWN * (mass * vert_down_accel))
+		apply_central_force(Vector3.DOWN * (mass * 8.2))
 
-		# Gentle aerodynamic pitch/roll self-leveling in air so landings hit flat on all 4 wheels cleanly
+		# Gentle aerodynamic pitch/roll self-leveling in air so landings stay smooth and flat on all 4 wheels
 		var air_level_axis := up_dir.cross(Vector3.UP)
 		if air_level_axis.length_squared() > 0.004:
-			apply_torque(air_level_axis * (mass * 5.4))
+			apply_torque(air_level_axis * (mass * 3.4))
 		var pitch_roll_ang := angular_velocity - up_dir * angular_velocity.dot(up_dir)
-		apply_torque(-pitch_roll_ang * (mass * 2.2))
+		apply_torque(-pitch_roll_ang * (mass * 1.6))
 
-	# 4c. Anti-Bounce Landing Absorption (sticks the landing cleanly in one suspension stroke with zero pogo-bounce!)
-	if _landing_settle_timer > 0.0 and grounded_wheel_count >= 1 and linear_velocity.y > 0.35:
-		apply_central_force(Vector3.DOWN * (mass * linear_velocity.y * 5.5))
+	# 4c. Smooth Anti-Bounce Landing Settle (prevents pogo double-bounce on touchdown)
+	if _landing_settle_timer > 0.0 and grounded_wheel_count >= 1 and linear_velocity.y > 0.45:
+		apply_central_force(Vector3.DOWN * (mass * linear_velocity.y * 3.8))
 
 	# 5. Aerodynamic quadratic air drag
 	if speed_mps > 0.5:

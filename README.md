@@ -1,10 +1,10 @@
-# Apex Mountain Climb 3D — v4.2.0 AAA Legends Overhaul (Android ARM64)
+# Apex Mountain Climb 3D — v4.2.1 AAA Legends Overhaul (Android ARM64)
 
 A complete AAA-overhauled 3D supercar & off-road racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Vehicle Physics (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile** renderer.
 
-## What's New in v4.2.0 (Asphalt-9 Crisp 0.5–0.6s Airtime & Aero Physics)
-- **Tight 0.5–0.6s Jump Fly Time**: Replaced floaty 1G moon-jumps (`1.7s+`) with calibrated supercar airborne gravity, crest upward-launch damping, and horizontal-only mid-air Nitro thrust so even 155+ km/h hill crests produce crisp, grounded **0.5–0.6s hops** with flat 4-wheel attitude leveling and zero pogo-bounce landings.
-- **Stronger Ground-Effect Aero Downforce**: Increased high-speed grounded downforce (plus extra active-wing Nitro downforce) so vehicles stay glued over highway crests and sweeping curves without compromising steep 22° mountain climbing or river buoyancy.
+## What's New in v4.2.1 (Proportional 0.5×–0.6× Asphalt-9 Jump Flight Time)
+- **Proportional `0.55×` Flight-Time Reduction**: Calibrated pure airborne gravity (`~1.84G` while wheels are off the ground, with zero artificial upward launch clamp) + horizontal-only mid-air Nitro thrust so every jump naturally cuts previous floaty flight time to **~55% (`0.5×–0.6×`)** across small hops, hill crests, and huge jumps while preserving authentic jump arcs and clean flat landings.
+- **Balanced Ground-Effect Aero & Smooth Landings**: Keeps grounded ramps lively while gently leveling pitch/roll in mid-air and absorbing landing bounce smoothly (100% preserving steep 22° mountain climbing and river buoyancy).
 
 ## What's Included from v4.1.0 (Camera, Continuous Path & Crash-Recovery Update)
 - **Complete 5-Camera Overhaul & Unobstructed HUD**:
