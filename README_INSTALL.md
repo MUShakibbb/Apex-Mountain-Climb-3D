@@ -1,8 +1,12 @@
-# Apex Mountain Climb 3D — v4.1.0 AAA Legends Overhaul (Android ARM64)
+# Apex Mountain Climb 3D — v4.2.0 AAA Legends Overhaul (Android ARM64)
 
 A complete AAA-overhauled 3D supercar & off-road racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Vehicle Physics (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile** renderer.
 
-## What's New in v4.1.0 (Camera, Continuous Path & Crash-Recovery Update)
+## What's New in v4.2.0 (Asphalt-9 Crisp 0.5–0.6s Airtime & Aero Physics)
+- **Tight 0.5–0.6s Jump Fly Time**: Replaced floaty 1G moon-jumps (`1.7s+`) with calibrated supercar airborne gravity, crest upward-launch damping, and horizontal-only mid-air Nitro thrust so even 155+ km/h hill crests produce crisp, grounded **0.5–0.6s hops** with flat 4-wheel attitude leveling and zero pogo-bounce landings.
+- **Stronger Ground-Effect Aero Downforce**: Increased high-speed grounded downforce (plus extra active-wing Nitro downforce) so vehicles stay glued over highway crests and sweeping curves without compromising steep 22° mountain climbing or river buoyancy.
+
+## What's Included from v4.1.0 (Camera, Continuous Path & Crash-Recovery Update)
 - **Complete 5-Camera Overhaul & Unobstructed HUD**:
   - **Hood Camera**: Per-vehicle forward hood mounts placed strictly in front of every car's windshield/roof so 88%+ of the screen is open highway (zero green roof/hood blocking).
   - **First-Person 3D Cockpit**: Left-hand-drive panoramic sightline with 60% open road horizon above a crisp backlit 3D instrument cluster (`10-LED Shift Strip`, `RPM`, `KM/H`, `Gear`, `NOS %`) and rotating 3D flat-bottom racing steering wheel neatly framed below.

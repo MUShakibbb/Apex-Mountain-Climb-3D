@@ -168,6 +168,26 @@ func _test_3_real_3d_nitro_boost_physics_and_flames() -> void:
 		"Nitro Tank Automatic Regeneration",
 		"Recharged %.1f%% -> %.1f%%" % [remaining_nos, v_nit.nitro_charge])
 
+	# Verify Crisp Asphalt-9 High-Speed Jump Fly Time (~0.5-0.6s instead of floaty >1.3s airtime!)
+	# Simulate a 155 km/h (43 m/s) 13° hill crest launch with Nitro active: v_y = +8.5 m/s!
+	v_nit.global_transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-11.0)), Vector3(6.0, 1.35, 0.0))
+	v_nit.linear_velocity = Vector3(0.0, 8.5, 42.0)
+	v_nit.angular_velocity = Vector3.ZERO
+	v_nit.nitro_input = 1.0
+	var max_air_s := 0.0
+	var landed_clean := false
+	for f in range(95):
+		await get_tree().physics_frame
+		if v_nit.airtime_sec > max_air_s:
+			max_air_s = v_nit.airtime_sec
+		if max_air_s > 0.20 and v_nit.grounded_wheel_count >= 3 and v_nit.global_transform.basis.y.y > 0.85:
+			landed_clean = true
+			break
+
+	_assert_true(max_air_s >= 0.30 and max_air_s <= 0.65 and landed_clean,
+		"Crisp 0.5-0.6s High-Speed Crest Jump Airtime & Flat Landing [Zero Floaty Flight]",
+		"PeakAirtime=%.2fs (was >1.7s at 1G), LandedFlat=%s" % [max_air_s, str(landed_clean)])
+
 	v_nit.queue_free()
 	arena.queue_free()
 	await _wait_physics_frames(4)

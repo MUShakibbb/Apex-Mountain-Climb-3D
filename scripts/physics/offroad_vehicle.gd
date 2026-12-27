@@ -81,6 +81,7 @@ var _prev_linear_velocity: Vector3 = Vector3.ZERO
 var _impact_cooldown: float = 0.0
 var _splash_cooldown: float = 0.0
 var _was_in_water: bool = false
+var _landing_settle_timer: float = 0.0
 
 
 func setup_from_spec(vehicle_spec: Dictionary) -> void:
@@ -613,12 +614,18 @@ func _apply_chassis_nitro_and_water_forces(_delta: float, eff_throttle: float, e
 	# 1. REAL 3D NITRO / NOS JET PROPULSION + EXTRA PLANTED AERO DOWNFORCE!
 	if is_nitro_active:
 		var nitro_acc := float(spec.get("nitro_accel_mps2", 9.4))
-		var air_scale := 1.0 if grounded_wheel_count >= 1 else 0.45
+		var air_scale := 1.0 if grounded_wheel_count >= 1 else 0.42
 		# Taper boost smoothly above 165 km/h so cars hit exhilarating 150-175 km/h speeds while staying controllable!
 		var top_taper := clampf(1.0 - maxf(0.0, speed_kmh - 155.0) / 45.0, 0.25, 1.0)
-		apply_central_force(fwd_dir * (mass * nitro_acc * air_scale * top_taper))
+		var thrust_dir := fwd_dir
+		if grounded_wheel_count == 0:
+			# In mid-air, keep Nitro thrust strictly horizontal so boosting over crests shoots forward instead of skyward!
+			var h_fwd := Vector3(fwd_dir.x, 0.0, fwd_dir.z)
+			if h_fwd.length_squared() > 0.01:
+				thrust_dir = h_fwd.normalized()
+		apply_central_force(thrust_dir * (mass * nitro_acc * air_scale * top_taper))
 		if grounded_wheel_count >= 1:
-			apply_central_force(-up_dir * (mass * 2.4))
+			apply_central_force(-up_dir * (mass * 4.4))
 
 	# 2. Progressive anti-roll stabilization across front & rear axles
 	var arb := float(spec.get("anti_roll_stiffness", 16500.0))
@@ -636,10 +643,30 @@ func _apply_chassis_nitro_and_water_forces(_delta: float, eff_throttle: float, e
 		if right_axis.length_squared() > 0.01:
 			apply_torque(right_axis.normalized() * (mass * 12.5))
 
-	# 4. Grounded aerodynamic downforce
-	if grounded_wheel_count >= 2 and speed_mps > 5.0:
-		var downforce := minf(mass * 3.8, 1.65 * speed_mps * speed_mps)
+	# 4. Supercar Ground-Effect Aero Downforce (glues tires firmly over high-speed crests & corners!)
+	if grounded_wheel_count >= 1 and speed_mps > 5.0:
+		var downforce := minf(mass * 7.2, 2.55 * speed_mps * speed_mps)
 		apply_central_force(-up_dir * downforce)
+
+	# 4b. Crisp 0.5–0.6s Airborne Gravity, Crest Launch Limiter & Air Attitude Leveling (eliminates floaty moon-jumps!)
+	if grounded_wheel_count == 0 and not is_in_water:
+		var air_extra_g := 16.2 + clampf((airtime_sec - 0.28) * 20.0, 0.0, 11.0)
+		var vert_down_accel := air_extra_g
+		if linear_velocity.y > 3.4:
+			# Soft-clamp excessive upward launch speed off high-speed crests for tight, realistic 0.5-0.6s supercar hops!
+			vert_down_accel += (linear_velocity.y - 3.4) * 5.8
+		apply_central_force(Vector3.DOWN * (mass * vert_down_accel))
+
+		# Gentle aerodynamic pitch/roll self-leveling in air so landings hit flat on all 4 wheels cleanly
+		var air_level_axis := up_dir.cross(Vector3.UP)
+		if air_level_axis.length_squared() > 0.004:
+			apply_torque(air_level_axis * (mass * 5.4))
+		var pitch_roll_ang := angular_velocity - up_dir * angular_velocity.dot(up_dir)
+		apply_torque(-pitch_roll_ang * (mass * 2.2))
+
+	# 4c. Anti-Bounce Landing Absorption (sticks the landing cleanly in one suspension stroke with zero pogo-bounce!)
+	if _landing_settle_timer > 0.0 and grounded_wheel_count >= 1 and linear_velocity.y > 0.35:
+		apply_central_force(Vector3.DOWN * (mass * linear_velocity.y * 5.5))
 
 	# 5. Aerodynamic quadratic air drag
 	if speed_mps > 0.5:
@@ -683,6 +710,8 @@ func _update_airborne_and_impacts(delta: float) -> void:
 		_impact_cooldown -= delta
 	if _splash_cooldown > 0.0:
 		_splash_cooldown -= delta
+	if _landing_settle_timer > 0.0:
+		_landing_settle_timer = maxf(0.0, _landing_settle_timer - delta)
 
 	if is_in_water and water_depth_m > 0.09:
 		if not _was_in_water and speed_kmh > 12.0 and _splash_cooldown <= 0.0:
@@ -701,7 +730,9 @@ func _update_airborne_and_impacts(delta: float) -> void:
 		if airtime_sec > 0.12:
 			is_airborne = true
 	else:
-		if was_airborne and airtime_sec > 0.22 and _impact_cooldown <= 0.0:
+		if airtime_sec > 0.14:
+			_landing_settle_timer = 0.28
+		if was_airborne and airtime_sec > 0.20 and _impact_cooldown <= 0.0:
 			var vert_drop := absf(_prev_linear_velocity.y - linear_velocity.y)
 			var intensity := clampf((vert_drop + airtime_sec * 3.5) / 11.0, 0.2, 1.0)
 			_trigger_impact(intensity)
@@ -788,6 +819,9 @@ func recover_to_transform(safe_transform: Transform3D) -> void:
 		w.engine_force = 0.0
 		w.brake = float(spec.get("max_brake_force", 400.0)) * 0.88
 	_overturn_timer = 0.0
+	is_airborne = false
+	airtime_sec = 0.0
+	_landing_settle_timer = 0.0
 	if is_overturned:
 		is_overturned = false
 		overturned_changed.emit(false)
