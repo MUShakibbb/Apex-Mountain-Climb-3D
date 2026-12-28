@@ -115,13 +115,15 @@ func build_level(data: Dictionary, wetness_override: float = 0.0) -> void:
 	_noise.seed = seed_val
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 0.011
-	_noise.fractal_octaves = 3
+	_noise.fractal_octaves = 5
 
 	_ridge_noise = FastNoiseLite.new()
 	_ridge_noise.seed = seed_val + 333
 	_ridge_noise.noise_type = FastNoiseLite.TYPE_CELLULAR
 	_ridge_noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
-	_ridge_noise.frequency = 0.008
+	_ridge_noise.frequency = 0.0085
+	_ridge_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_ridge_noise.fractal_octaves = 3
 
 	_detail_noise = FastNoiseLite.new()
 	_detail_noise.seed = seed_val + 777
@@ -691,15 +693,23 @@ func _generate_terrain_mesh_and_collider(wetness_override: float) -> void:
 							var drop_d := extra - 1.8
 							y_offset = edge_y - pow(drop_d, 1.12) * (0.95 + 0.45 * cliff_power) + mtn_n * 3.8
 					else:
-						# Natural multi-ridge mountain slopes, rolling valleys & rock outcrops!
-						var wall_slope := 0.28 + 0.34 * cliff_power + maxf(0.0, mtn_n) * 0.42
+						# v5.0 Dramatic 5-Octave Ridged Multifractal Mountain Walls & Geological Cliff Terraces!
+						# Strictly outside road shoulder (extra > 0) so road surface & vehicle physics are 100% untouched!
+						var wall_slope := 0.34 + 0.42 * cliff_power + maxf(0.0, mtn_n) * 0.48
+						var sharp_ridge := pow(1.0 - absf(mtn_n), 2.1) * minf(extra * 0.65, 26.0)
 						var valley_wave := sin(extra * 0.085 + dist * 0.015) * minf(extra * 0.22, 9.0)
-						y_offset = edge_y + pow(extra, 1.04) * wall_slope + mtn_n * minf(extra * 0.75, 22.0) + ridge_n * minf(extra * 0.35, 11.0) + valley_wave
+						var raw_h := pow(extra, 1.07) * wall_slope + mtn_n * minf(extra * 0.80, 26.0) + ridge_n * minf(extra * 0.55, 19.0) + sharp_ridge + valley_wave
+						# Subtle natural stepped geological cliff strata terraces on high rocky slopes
+						if extra > 12.0 and raw_h > 10.0:
+							var step_h := 7.5
+							var terrace := floorf(raw_h / step_h) * step_h + smoothstep(0.15, 0.85, fposmod(raw_h, step_h) / step_h) * step_h
+							raw_h = lerpf(raw_h, terrace, 0.24)
+						y_offset = edge_y + raw_h
 
 					var road_bleed := clampf(1.0 - extra / 1.6, 0.0, 1.0)
-					var grass_w := clampf((1.0 - road_bleed) * (0.82 - absf(mtn_n) * 0.42), 0.0, 1.0)
+					var grass_w := clampf((1.0 - road_bleed) * (0.76 - absf(mtn_n) * 0.48 - clampf((extra - 18.0) * 0.014, 0.0, 0.55)), 0.0, 1.0)
 					if is_cliff and extra > 1.8:
-						grass_w *= 0.14
+						grass_w *= 0.12
 					col = Color(road_bleed * (1.0 - mud_w), road_bleed * mud_w, grass_w, 1.0)
 
 			wpos.y += y_offset
@@ -1302,37 +1312,58 @@ func _generate_distant_360_horizon_peaks() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var peak_count := 24
+	var peak_count := 30
 	for i in range(peak_count):
-		var ang := (float(i) / float(peak_count)) * TAU + _rng.randf_range(-0.08, 0.08)
+		var ang := (float(i) / float(peak_count)) * TAU + _rng.randf_range(-0.07, 0.07)
 		var dir_v := Vector3(cos(ang), 0.0, sin(ang))
 		if ocean_side != 0 and dir_v.dot(ocean_dir) > 0.25:
 			continue
-		var radius := min_safe_radius + _rng.randf_range(120.0, 340.0)
-		var p_center := Vector3(hub.x + dir_v.x * radius, hub.y - 115.0, hub.z + dir_v.z * radius)
-		var p_height := _rng.randf_range(240.0, 440.0)
-		var p_base_r := _rng.randf_range(180.0, 290.0)
-		var apex := p_center + Vector3(_rng.randf_range(-18.0, 18.0), p_height, _rng.randf_range(-18.0, 18.0))
-		var sides := 8
-		var ring_pts: Array[Vector3] = []
+		var radius := min_safe_radius + _rng.randf_range(90.0, 340.0)
+		var p_center := Vector3(hub.x + dir_v.x * radius, hub.y - 120.0, hub.z + dir_v.z * radius)
+		var p_height := _rng.randf_range(280.0, 520.0)
+		var p_base_r := _rng.randf_range(190.0, 320.0)
+		var apex := p_center + Vector3(_rng.randf_range(-24.0, 24.0), p_height, _rng.randf_range(-24.0, 24.0))
+		var sides := 14
+		var ring_base: Array[Vector3] = []
+		var ring_mid1: Array[Vector3] = []
+		var ring_mid2: Array[Vector3] = []
 		for s in range(sides):
 			var a0 := (float(s) / float(sides)) * TAU
-			var r_jit := p_base_r * _rng.randf_range(0.78, 1.22)
-			ring_pts.append(p_center + Vector3(cos(a0) * r_jit, 0.0, sin(a0) * r_jit))
+			# Sharp alternating ridges & glacial couloir gullies around the massif!
+			var ridge_spur := 1.24 if (s % 2 == 0) else 0.78
+			var r_jit := p_base_r * ridge_spur * _rng.randf_range(0.86, 1.14)
+			var bp := p_center + Vector3(cos(a0) * r_jit, 0.0, sin(a0) * r_jit)
+			ring_base.append(bp)
+			var m1 := bp.lerp(apex, 0.42) + Vector3(cos(a0) * r_jit * 0.14, _rng.randf_range(-14.0, 22.0), sin(a0) * r_jit * 0.14)
+			ring_mid1.append(m1)
+			var m2 := bp.lerp(apex, 0.74) + Vector3(cos(a0) * r_jit * 0.06, _rng.randf_range(-10.0, 16.0), sin(a0) * r_jit * 0.06)
+			ring_mid2.append(m2)
+		var c_dark := rock_col.darkened(0.32)
+		var c_mid := rock_col.darkened(0.06)
+		var c_hi := rock_col.lerp(cap_col, 0.55)
 		for s in range(sides):
-			var b0 := ring_pts[s]
-			var b1 := ring_pts[(s + 1) % sides]
-			var mid0 := b0.lerp(apex, 0.56) + Vector3(_rng.randf_range(-8.0, 8.0), 0.0, _rng.randf_range(-8.0, 8.0))
-			var mid1 := b1.lerp(apex, 0.56) + Vector3(_rng.randf_range(-8.0, 8.0), 0.0, _rng.randf_range(-8.0, 8.0))
+			var sn := (s + 1) % sides
+			var b0 := ring_base[s]; var b1 := ring_base[sn]
+			var m10 := ring_mid1[s]; var m11 := ring_mid1[sn]
+			var m20 := ring_mid2[s]; var m21 := ring_mid2[sn]
+			# Summit snow/rock spire
 			st.set_color(cap_col); st.set_uv(Vector2(0.5, 0.0)); st.add_vertex(apex)
-			st.set_color(rock_col); st.set_uv(Vector2(1.0, 1.5)); st.add_vertex(mid1)
-			st.set_color(rock_col); st.set_uv(Vector2(0.0, 1.5)); st.add_vertex(mid0)
-			st.set_color(rock_col); st.set_uv(Vector2(0.0, 1.5)); st.add_vertex(mid0)
-			st.set_color(rock_col); st.set_uv(Vector2(1.0, 1.5)); st.add_vertex(mid1)
-			st.set_color(rock_col.darkened(0.28)); st.set_uv(Vector2(1.0, 3.5)); st.add_vertex(b1)
-			st.set_color(rock_col); st.set_uv(Vector2(0.0, 1.5)); st.add_vertex(mid0)
-			st.set_color(rock_col.darkened(0.28)); st.set_uv(Vector2(1.0, 3.5)); st.add_vertex(b1)
-			st.set_color(rock_col.darkened(0.28)); st.set_uv(Vector2(0.0, 3.5)); st.add_vertex(b0)
+			st.set_color(c_hi); st.set_uv(Vector2(1.0, 1.2)); st.add_vertex(m21)
+			st.set_color(c_hi); st.set_uv(Vector2(0.0, 1.2)); st.add_vertex(m20)
+			# Upper crag band
+			st.set_color(c_hi); st.set_uv(Vector2(0.0, 1.2)); st.add_vertex(m20)
+			st.set_color(c_hi); st.set_uv(Vector2(1.0, 1.2)); st.add_vertex(m21)
+			st.set_color(c_mid); st.set_uv(Vector2(1.0, 2.8)); st.add_vertex(m11)
+			st.set_color(c_hi); st.set_uv(Vector2(0.0, 1.2)); st.add_vertex(m20)
+			st.set_color(c_mid); st.set_uv(Vector2(1.0, 2.8)); st.add_vertex(m11)
+			st.set_color(c_mid); st.set_uv(Vector2(0.0, 2.8)); st.add_vertex(m10)
+			# Lower massif base
+			st.set_color(c_mid); st.set_uv(Vector2(0.0, 2.8)); st.add_vertex(m10)
+			st.set_color(c_mid); st.set_uv(Vector2(1.0, 2.8)); st.add_vertex(m11)
+			st.set_color(c_dark); st.set_uv(Vector2(1.0, 4.8)); st.add_vertex(b1)
+			st.set_color(c_mid); st.set_uv(Vector2(0.0, 2.8)); st.add_vertex(m10)
+			st.set_color(c_dark); st.set_uv(Vector2(1.0, 4.8)); st.add_vertex(b1)
+			st.set_color(c_dark); st.set_uv(Vector2(0.0, 4.8)); st.add_vertex(b0)
 
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
@@ -1493,12 +1524,7 @@ func _spawn_multimesh_forest_and_cliff_posts() -> void:
 		VehicleMeshFactory._append_prim_to_st(st_bush, sp, Transform3D(Basis.IDENTITY, Vector3(0, 0.45, 0)), bush_col)
 		VehicleMeshFactory._append_prim_to_st(st_bush, sp, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.85, 0.75)), Vector3(0.45, 0.38, 0.25)), bush_col.lightened(0.12))
 		VehicleMeshFactory._append_prim_to_st(st_bush, sp, Transform3D(Basis.IDENTITY.scaled(Vector3(0.70, 0.80, 0.70)), Vector3(-0.42, 0.35, -0.22)), bush_col.darkened(0.10))
-		var bmat := ShaderMaterial.new()
-		bmat.shader = preload("res://shaders/foliage_wind_sss.gdshader")
-		bmat.set_shader_parameter("sway_amplitude", 0.22)
-		bmat.set_shader_parameter("translucency_strength", 0.52)
-		bmat.set_shader_parameter("base_roughness", 0.84)
-		_foliage_mats.append(bmat)
+		var bmat := _make_foliage_shader_mat(0.22, 0.52, 0.84)
 		st_bush.set_material(bmat)
 
 		var bmm := MultiMesh.new()
@@ -1525,12 +1551,7 @@ func _spawn_multimesh_forest_and_cliff_posts() -> void:
 			var cone := CylinderMesh.new()
 			cone.top_radius = 0.02; cone.bottom_radius = 0.26; cone.height = 0.85; cone.radial_segments = 4
 			VehicleMeshFactory._append_prim_to_st(st_gr, cone, b_xf, g_col.lightened(float(blade) * 0.03))
-		var gmat := ShaderMaterial.new()
-		gmat.shader = preload("res://shaders/foliage_wind_sss.gdshader")
-		gmat.set_shader_parameter("sway_amplitude", 0.48)
-		gmat.set_shader_parameter("translucency_strength", 0.68)
-		gmat.set_shader_parameter("base_roughness", 0.86)
-		_foliage_mats.append(gmat)
+		var gmat := _make_foliage_shader_mat(0.48, 0.68, 0.86)
 		st_gr.set_material(gmat)
 
 		var gmm := MultiMesh.new()
@@ -1570,6 +1591,28 @@ func _spawn_multimesh_forest_and_cliff_posts() -> void:
 		pmmi.visibility_range_end = 220.0
 		pmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(pmmi)
+
+
+func _make_foliage_shader_mat(sway_amp: float, trans_str: float, rough: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/foliage_wind_sss.gdshader")
+	var f_alb := WorldArchitectureBuilder.get_tex("res://assets/textures/foliage_canopy_albedo.png")
+	var f_nrm := WorldArchitectureBuilder.get_tex("res://assets/textures/foliage_canopy_normal.png")
+	var b_alb := WorldArchitectureBuilder.get_tex("res://assets/textures/tree_bark_albedo.png")
+	var b_nrm := WorldArchitectureBuilder.get_tex("res://assets/textures/tree_bark_normal.png")
+	if f_alb != null:
+		mat.set_shader_parameter("foliage_albedo_tex", f_alb)
+	if f_nrm != null:
+		mat.set_shader_parameter("foliage_normal_tex", f_nrm)
+	if b_alb != null:
+		mat.set_shader_parameter("bark_albedo_tex", b_alb)
+	if b_nrm != null:
+		mat.set_shader_parameter("bark_normal_tex", b_nrm)
+	mat.set_shader_parameter("sway_amplitude", sway_amp)
+	mat.set_shader_parameter("translucency_strength", trans_str)
+	mat.set_shader_parameter("base_roughness", rough)
+	_foliage_mats.append(mat)
+	return mat
 
 
 func _build_detailed_tree_species_mesh(tree_style: String, _base_green: Color) -> ArrayMesh:
@@ -1650,36 +1693,44 @@ func _build_detailed_tree_species_mesh(tree_style: String, _base_green: Color) -
 				VehicleMeshFactory._append_prim_to_st(st_t, arm_v, Transform3D(Basis.IDENTITY, Vector3(side * 0.98, h_arm + 0.78, 0)), cac_c.lightened(0.06))
 
 		_:
-			# Detailed 4-Tier Layered Alpine Fir / Snow Pine Conifer!
+			# v5.0 Organic Multi-Bough Alpine Fir / Snow Pine Conifer (Real Jagged Pine Boughs + Bark Trunk!)
 			var is_snow := (tree_style == "snow_pine")
-			var pine_c := Color(0.14, 0.38, 0.20) if not is_snow else Color(0.20, 0.42, 0.34)
-			var tr := CylinderMesh.new(); tr.bottom_radius = 0.34; tr.top_radius = 0.16; tr.height = 3.2; tr.radial_segments = 7
-			VehicleMeshFactory._append_prim_to_st(st_t, tr, Transform3D(Basis.IDENTITY, Vector3(0, 1.6, 0)), bark)
-			var radii: Array[float] = [2.15, 1.78, 1.36, 0.92]
-			var heights: Array[float] = [2.3, 2.1, 1.9, 1.8]
-			var ys: Array[float] = [2.9, 4.3, 5.6, 6.8]
-			for tier in range(4):
+			var pine_c := Color(0.14, 0.36, 0.18) if not is_snow else Color(0.18, 0.38, 0.30)
+			var tr := CylinderMesh.new(); tr.bottom_radius = 0.38; tr.top_radius = 0.14; tr.height = 3.8; tr.radial_segments = 8
+			VehicleMeshFactory._append_prim_to_st(st_t, tr, Transform3D(Basis.IDENTITY, Vector3(0, 1.9, 0)), bark)
+			var radii: Array[float] = [2.30, 1.92, 1.48, 1.05, 0.65]
+			var heights: Array[float] = [2.2, 2.0, 1.85, 1.7, 1.55]
+			var ys: Array[float] = [2.8, 4.1, 5.3, 6.4, 7.4]
+			for tier in range(5):
+				var tc := pine_c.lightened(float(tier) * 0.035)
 				var cone := CylinderMesh.new()
-				cone.bottom_radius = radii[tier]
-				cone.top_radius = 0.08 if tier < 3 else 0.02
+				cone.bottom_radius = radii[tier] * 0.92
+				cone.top_radius = 0.07 if tier < 4 else 0.02
 				cone.height = heights[tier]
-				cone.radial_segments = 8
-				var tc := pine_c.lightened(float(tier) * 0.04)
-				VehicleMeshFactory._append_prim_to_st(st_t, cone, Transform3D(Basis(Vector3.UP, float(tier) * 0.4), Vector3(0, ys[tier], 0)), tc)
+				cone.radial_segments = 9
+				VehicleMeshFactory._append_prim_to_st(st_t, cone, Transform3D(Basis(Vector3.UP, float(tier) * 0.6), Vector3(0, ys[tier], 0)), tc)
+				# Asymmetric drooping outer bough clusters break up geometric cone silhouettes!
+				if tier < 4:
+					var bough_r := radii[tier] * 0.54
+					for bk in range(3):
+						var bang := float(bk) * (TAU / 3.0) + float(tier) * 1.15
+						var b_pos := Vector3(cos(bang) * radii[tier] * 0.42, ys[tier] - 0.35, sin(bang) * radii[tier] * 0.42)
+						var b_cone := CylinderMesh.new()
+						b_cone.bottom_radius = bough_r
+						b_cone.top_radius = 0.05
+						b_cone.height = heights[tier] * 0.68
+						b_cone.radial_segments = 6
+						var b_rot := Basis(Vector3.UP, bang) * Basis(Vector3.FORWARD, -0.30)
+						VehicleMeshFactory._append_prim_to_st(st_t, b_cone, Transform3D(b_rot, b_pos), tc.darkened(0.06))
 				if is_snow:
 					var s_cap := CylinderMesh.new()
-					s_cap.bottom_radius = radii[tier] * 0.88
-					s_cap.top_radius = 0.05
-					s_cap.height = heights[tier] * 0.55
+					s_cap.bottom_radius = radii[tier] * 0.84
+					s_cap.top_radius = 0.04
+					s_cap.height = heights[tier] * 0.52
 					s_cap.radial_segments = 8
-					VehicleMeshFactory._append_prim_to_st(st_t, s_cap, Transform3D(Basis(Vector3.UP, float(tier) * 0.4), Vector3(0, ys[tier] + 0.38, 0)), Color(0.92, 0.96, 1.0))
+					VehicleMeshFactory._append_prim_to_st(st_t, s_cap, Transform3D(Basis(Vector3.UP, float(tier) * 0.6), Vector3(0, ys[tier] + 0.36, 0)), Color(0.92, 0.96, 1.0))
 
-	var tree_mat := ShaderMaterial.new()
-	tree_mat.shader = preload("res://shaders/foliage_wind_sss.gdshader")
-	tree_mat.set_shader_parameter("sway_amplitude", 0.14 if tree_style != "palm" else 0.28)
-	tree_mat.set_shader_parameter("translucency_strength", 0.42 if tree_style != "cactus" else 0.12)
-	tree_mat.set_shader_parameter("base_roughness", 0.82)
-	_foliage_mats.append(tree_mat)
+	var tree_mat := _make_foliage_shader_mat(0.14 if tree_style != "palm" else 0.28, 0.44 if tree_style != "cactus" else 0.12, 0.84)
 	st_t.generate_normals()
 	st_t.set_material(tree_mat)
 	return st_t.commit()

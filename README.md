@@ -1,16 +1,23 @@
-# Apex Mountain Climb 3D — v4.3.0 Photorealistic Graphics Overhaul (Android ARM64)
+# Apex Mountain Climb 3D — v5.0.0 Photorealistic Asset & 3D Geometry Overhaul (Android ARM64)
 
 A complete AAA-overhauled 3D supercar & off-road racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Vehicle Physics (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile** renderer.
 
-## What's New in v4.3.0 (Photorealistic Graphics Overhaul — Zero Physics Changes)
-- **100% Untouched Vehicle Physics**: `scripts/physics/offroad_vehicle.gd` has a verified `0`-line diff vs `v4.2.1`, keeping your exact `0.53×` proportional jump flight time, effortless car-to-car crash recovery, 22° uphill climbing, river buoyancy, and all 5 camera modes intact.
+## What's New in v5.0.0 (True Photorealistic Asset & 3D Geometry Overhaul — Zero Physics Changes)
+- **100% Untouched Vehicle Physics**: `scripts/physics/offroad_vehicle.gd` has a verified `0`-line diff vs `v4.2.1`, keeping your exact `0.53×` proportional jump flight time, effortless car-to-car crash recovery, steep `22°` uphill climbing, Archimedes river buoyancy, and all 5 camera modes intact.
+- **156 MB Photorealistic `2048×2048` PBR Texture Library** (replacing all previous `1024×1024` procedural noise blurs & 45 KB disco checkerboards):
+  - **Dubai Luxury Glass & Champagne-Gold Curtain-Wall Skyscrapers** (`2048×2048` Albedo + Normal + Warm Interior Emission).
+  - **Tokyo Architectural Night Skyscrapers** (`2048×2048` dark steel/glass mullions + realistic lit corporate offices & cyan floor bands).
+  - **Stratified Alpine Granite Cliffs, Utah Red-Rock Canyon Sandstone, Coarse Highway Asphalt, Rally Dirt/Gravel, Alpine Meadow Grass, Wind-Sculpted Snow/Ice** (`2048×2048` Albedo+Roughness + Sobel Normal maps).
+  - **Furrowed Tree Bark, Dense Evergreen Pine Needle Canopy, 4x4 Mud-Terrain Tire Tread, Alpine Timber/Stone Chalet & Corrugated Industrial Steel** (`1024×1024` Albedo + Normal maps).
+- **Smooth-Shaded Sculpted 3D Vehicles & Knobby Textured Tires** (`scripts/world/vehicle_mesh_factory.gd`):
+  - Replaced flat rectangular Lego-box bodies with a true multi-station 3D automotive cross-section lofter (`_st_loft_hull`) creating curved aerodynamic hoods, raked wrap-around glass canopies, tapered supercar wedges, 7-segment curved widebody horseshoe fenders, woven carbon-fiber trim normal maps, 28-segment knobby-treaded matte-black rubber tires, forged deep-dish alloy rims, and painted Brembo brake calipers.
+- **Dramatic 5-Octave Ridged Mountains, Organic Multi-Bough Textured Trees & Crisp `2048` Soft Shadows**:
+  - Sculpted jagged 5-octave ridged multifractal mountain walls with stepped cliff terraces strictly outside the road shoulder (zero road/physics change) + 14-sided multi-tiered Alpine horizon massifs, multi-bough trees wrapped in real bark & needle PBR textures, dramatic low-angle (`-22°` to `-26°`) sculptural sunlight, `2048` PCF soft shadows, and crisp `0.90` default High resolution scaling (auto-migrated cleanly from `v4` saves!).
+
+## What's Included from v4.3.0 (Physical Rayleigh/Mie Sky, Half-Res Volumetric Clouds & 6-Stage Post-FX)
 - **Physically Based Rayleigh/Mie Atmospheric Sky & Half-Res Volumetric Clouds** (`shaders/atmospheric_volumetric_sky.gdshader`):
   - Analytical Rayleigh & Henyey-Greenstein Mie scattering paired with ray-marched 3D Perlin-Worley volumetric clouds running in a native `AT_HALF_RES_PASS` (4× faster on mobile GPUs!) with 5 sun light-march self-shadow samples, luminous sunlit rims, starry night skies, and dramatic storm lightning cloud illumination.
   - Real-time sky IBL reflections (`REFLECTION_SOURCE_SKY` + `AMBIENT_SOURCE_SKY`), **ACES Filmic Tone Mapping**, and **Selective HDR Bloom** (`threshold = 1.48`) across all 10 worlds and the 3D Showroom.
-- **True Triplanar PBR Mountain Cliffs, Wind-Sway Foliage & Automotive Clearcoat Paint**:
-  - **Triplanar Terrain (`shaders/mountain_terrain.gdshader`)**: True 3-axis cliff rock projection (zero vertical cliff stretching), geological strata bands, moss on ledges, calibrated wet puddle sheen, and aerial perspective distance haze matched to the sky horizon.
-  - **Wind-Sway Backlit Foliage (`shaders/foliage_wind_sss.gdshader`)**: Root-anchored wind gusts + thin-object backlit sunlight transmission (`BACKLIGHT`) across all 5 tree species, bushes, and grass.
-  - **Metallic Clearcoat Vehicles & Non-Metal Rubber Tires (`shaders/vehicle_pbr_paint.gdshader`, `shaders/wheel_pbr.gdshader`)**: Deep candy-metallic clearcoat reflections, subtle rocker-sill trail patina, rain gloss sync, and strict `METALLIC = 0.0` rubber tires vs `0.95` polished alloy rims — preserving 1-draw-call mobile batching.
 - **Upgraded Vehicle Particle VFX & 6-Stage Cinematic Post-Processing** (`shaders/speed_motion_blur.gdshader`, `scripts/world/vehicle_vfx.gd`):
   - Adds dynamic temporary collision flash lighting (`OmniLight3D`), exhaust puffs, mud splashes, loose gravel kick-up, hard-braking tire smoke, live projected radial Sunlight Shafts (God Rays), cool-teal/warm-highlight cinematic color grading, vignette, and fine film grain — all strictly on `CanvasLayer 1` below the razor-sharp `CanvasLayer 2` HUD!
 

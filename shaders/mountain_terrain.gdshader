@@ -79,43 +79,43 @@ void fragment() {
 	w_grass *= inv_sum;
 	w_rock *= inv_sum;
 
-	vec2 uv_road = vec2(UV.x * 0.22, UV.y * 0.16);
-	vec2 uv_world = v_world_pos.xz * 0.088;
+	vec2 uv_road = vec2(UV.x * 0.17, UV.y * 0.14);
+	vec2 uv_world = v_world_pos.xz * 0.068;
 
-	vec4 d_macro = texture(detail_tex, v_world_pos.xz * 0.019);
-	vec4 d_fine = (texture_detail_level >= 2) ? texture(detail_tex, v_world_pos.xz * 0.11) : vec4(0.5);
+	vec4 d_macro = texture(detail_tex, v_world_pos.xz * 0.016);
+	vec4 d_fine = (texture_detail_level >= 2) ? texture(detail_tex, v_world_pos.xz * 0.095) : vec4(0.5);
 
 	vec4 t_road = (w_road + w_mud > 0.01) ? texture(road_albedo_tex, uv_road) : vec4(0.5, 0.5, 0.5, 0.8);
 	vec4 t_grass = (w_grass > 0.01 || w_rock > 0.08) ? texture(grass_albedo_tex, uv_world) : vec4(0.3, 0.45, 0.22, 0.85);
 
-	// True 3-Axis Triplanar projection on cliffs (branch-skipped on pure flat road for 60 FPS mobile speed!)
+	// True 3-Axis Triplanar projection on cliffs using 2048x2048 photorealistic rock/sandstone maps!
 	vec4 t_rock = vec4(0.42, 0.42, 0.44, 0.88);
 	if (w_rock > 0.02) {
 		if (texture_detail_level >= 1) {
-			t_rock = sample_triplanar_rock(rock_albedo_tex, v_world_pos, wn, 0.068);
+			t_rock = sample_triplanar_rock(rock_albedo_tex, v_world_pos, wn, 0.052);
 		} else {
-			t_rock = texture(rock_albedo_tex, vec2(v_world_pos.x + v_world_pos.z, v_world_pos.y) * 0.068);
+			t_rock = texture(rock_albedo_tex, vec2(v_world_pos.x + v_world_pos.z, v_world_pos.y) * 0.052);
 		}
-		// Geological horizontal strata layers + erosion crevices
-		float strata = 0.84 + 0.28 * sin(v_world_pos.y * 0.38 + d_macro.r * 5.2 + sin(v_world_pos.x * 0.05) * 1.8);
-		float crevice = smoothstep(0.22, 0.72, d_fine.g);
-		t_rock.rgb *= strata * (0.86 + 0.22 * crevice);
+		// Macro geological horizontal strata bands enhancing the 2048x2048 fractured rock face
+		float strata = 0.82 + 0.30 * sin(v_world_pos.y * 0.34 + d_macro.r * 4.8 + sin(v_world_pos.x * 0.04) * 1.6);
+		float crevice = smoothstep(0.18, 0.74, d_fine.g);
+		t_rock.rgb *= strata * (0.84 + 0.26 * crevice);
 	}
 
-	vec3 c_road = t_road.rgb * road_color * (0.86 + 0.26 * d_macro.g);
+	vec3 c_road = t_road.rgb * mix(vec3(1.0), road_color, 0.55) * (0.86 + 0.26 * d_macro.g);
 	// Realistic dual tire-track darkening & loose shoulder gravel transition
 	float lane_wear = exp(-pow((abs(UV.x) - road_half_width * 0.45) * 0.65, 2.0));
-	c_road *= mix(1.0, 0.84, lane_wear * w_road);
+	c_road *= mix(1.0, 0.82, lane_wear * w_road);
 	float shoulder_gravel = smoothstep(road_half_width * 0.78, road_half_width * 1.05, abs(UV.x)) * (1.0 - is_paved_highway * 0.55);
 	c_road = mix(c_road, c_road * vec3(0.88, 0.84, 0.78) * (0.82 + 0.34 * d_fine.r), shoulder_gravel * 0.55);
 
-	vec3 c_mud = mud_color * (0.62 + 0.54 * t_road.r) * (0.80 + 0.34 * d_macro.r);
-	vec3 c_grass = t_grass.rgb * grass_color * (0.76 + 0.44 * d_macro.r);
-	vec3 c_rock = t_rock.rgb * rock_color * (0.78 + 0.36 * d_macro.b);
+	vec3 c_mud = mud_color * (0.58 + 0.62 * t_road.r) * (0.80 + 0.34 * d_macro.r);
+	vec3 c_grass = t_grass.rgb * mix(vec3(1.0), grass_color, 0.52) * (0.80 + 0.36 * d_macro.r);
+	vec3 c_rock = t_rock.rgb * mix(vec3(1.0), rock_color, 0.42) * (0.82 + 0.32 * d_macro.b);
 
 	// Procedural moss growing naturally on flatter upward-facing rocky shelves (below snowline)
 	float moss_mask = smoothstep(0.68, 0.90, v_upness) * smoothstep(snow_height, 15.0, v_world_pos.y) * smoothstep(0.38, 0.78, d_macro.g);
-	c_rock = mix(c_rock, c_grass * vec3(0.78, 0.92, 0.68), moss_mask * 0.52);
+	c_rock = mix(c_rock, c_grass * vec3(0.78, 0.92, 0.68), moss_mask * 0.48);
 
 	// Anti-aliased Curved Highway Markings (Zero Z-fighting, 0 extra draw calls)
 	float paint_mask = 0.0;
@@ -163,7 +163,7 @@ void fragment() {
 	// High-altitude crystalline snow accumulation
 	float snow_alt = smoothstep(snow_height - 16.0, snow_height + 24.0, v_world_pos.y + d_macro.r * 11.0);
 	float snow_factor = snow_alt * smoothstep(0.48, 0.78, v_upness) * (1.0 - w_mud * 0.90 - w_road * 0.82);
-	vec3 t_snow = (texture_detail_level >= 1 && snow_factor > 0.02) ? texture(snow_albedo_tex, uv_world * 1.1).rgb : vec3(0.95);
+	vec3 t_snow = (texture_detail_level >= 1 && snow_factor > 0.02) ? texture(snow_albedo_tex, uv_world * 0.9).rgb : vec3(0.95);
 	vec3 final_albedo = mix(base_albedo, t_snow * snow_color, snow_factor);
 
 	// Physical Aerial Perspective Distance Haze (softens & desaturates distant mountains into matching sky horizon!)
@@ -176,17 +176,17 @@ void fragment() {
 	float sun_inscatter = pow(max(0.0, dot(view_dir_w, normalize(sun_dir))), 6.0) * (1.0 - night_neon_glow);
 	vec3 sky_haze = haze_color + sun_tint * (sun_inscatter * 0.22);
 
-	ALBEDO = mix(soft_albedo, sky_haze, aerial_haze * 0.58);
+	ALBEDO = mix(soft_albedo, sky_haze, aerial_haze * 0.56);
 
-	// Triplanar PBR Normal Mapping (crisp stratified rock cliffs + granular road + alpine grass)
+	// Triplanar PBR Normal Mapping (crisp 2048x2048 stratified rock cliffs + coarse asphalt + meadow grass)
 	if (texture_detail_level >= 1) {
 		vec3 n_road = (w_road + w_mud > 0.02) ? texture(road_normal_tex, uv_road).rgb : vec3(0.5, 0.5, 1.0);
-		vec3 n_rock = (w_rock > 0.02) ? sample_triplanar_rock(rock_normal_tex, v_world_pos, wn, 0.068).rgb : vec3(0.5, 0.5, 1.0);
+		vec3 n_rock = (w_rock > 0.02) ? sample_triplanar_rock(rock_normal_tex, v_world_pos, wn, 0.052).rgb : vec3(0.5, 0.5, 1.0);
 		vec3 n_grass = (texture_detail_level >= 2 && w_grass > 0.02) ? texture(grass_normal_tex, uv_world).rgb : vec3(0.5, 0.5, 1.0);
 		vec3 blended_n = n_road * (w_road + w_mud) + n_grass * w_grass + n_rock * w_rock;
 		blended_n = mix(blended_n, vec3(0.5, 0.5, 1.0), clamp(puddle * 0.80 + paint_mask * 0.45, 0.0, 0.88));
 		NORMAL_MAP = blended_n;
-		NORMAL_MAP_DEPTH = normal_strength * (texture_detail_level >= 3 ? 1.24 : 1.0);
+		NORMAL_MAP_DEPTH = normal_strength * (texture_detail_level >= 3 ? 1.45 : 1.22);
 	}
 
 	// Calibrated physically plausible roughness (non-metal = 0.0, realistic wet gloss without blinding white mirror blobs!)

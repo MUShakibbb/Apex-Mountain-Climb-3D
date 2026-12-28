@@ -46,10 +46,10 @@ var level_records: Dictionary = {}
 # 11. steering_sensitivity: 0.60 .. 1.40
 var settings: Dictionary = {
 	"graphics_quality": "high",
-	"resolution_scale": 0.82,
-	"shadow_quality": 2,
+	"resolution_scale": 0.90,
+	"shadow_quality": 3,
 	"shadows_enabled": true,
-	"texture_quality": 2,
+	"texture_quality": 3,
 	"anti_aliasing": 1,
 	"motion_blur": true,
 	"target_fps": 60,
@@ -342,9 +342,9 @@ func update_setting(key: String, value: Variant) -> void:
 				settings["motion_blur"] = false
 				settings["auto_fps_boost"] = false
 			"high":
-				settings["resolution_scale"] = 0.85
-				settings["shadow_quality"] = 2
-				settings["texture_quality"] = 2
+				settings["resolution_scale"] = 0.90
+				settings["shadow_quality"] = 3
+				settings["texture_quality"] = 3
 				settings["anti_aliasing"] = 1
 				settings["motion_blur"] = true
 				settings["auto_fps_boost"] = false
@@ -356,8 +356,8 @@ func update_setting(key: String, value: Variant) -> void:
 				settings["motion_blur"] = true
 				settings["auto_fps_boost"] = false
 			_: # "auto"
-				settings["resolution_scale"] = 0.78
-				settings["shadow_quality"] = 1
+				settings["resolution_scale"] = 0.82
+				settings["shadow_quality"] = 2
 				settings["texture_quality"] = 2
 				settings["anti_aliasing"] = 1
 				settings["motion_blur"] = true
@@ -369,7 +369,7 @@ func update_setting(key: String, value: Variant) -> void:
 
 func save_game() -> void:
 	var payload := {
-		"version": 4,
+		"version": 5,
 		"player_name": player_name,
 		"coins": INFINITE_CASH if infinite_money else coins,
 		"infinite_money": infinite_money,
@@ -427,4 +427,10 @@ func load_game() -> void:
 	if typeof(data.get("settings")) == TYPE_DICTIONARY:
 		for sk in data["settings"].keys():
 			settings[String(sk)] = data["settings"][sk]
+	# One-time migration from v4 saves so returning players immediately see v5 crisp 2048 PBR & soft shadows!
+	if int(data.get("version", 4)) < 5:
+		if String(settings.get("graphics_quality", "high")) in ["high", "ultra", "auto"]:
+			settings["resolution_scale"] = maxf(float(settings.get("resolution_scale", 0.90)), 0.90)
+			settings["shadow_quality"] = maxi(int(settings.get("shadow_quality", 3)), 3)
+			settings["texture_quality"] = maxi(int(settings.get("texture_quality", 3)), 3)
 	_ensure_core_unlocks()

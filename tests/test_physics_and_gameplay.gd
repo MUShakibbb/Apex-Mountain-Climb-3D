@@ -97,13 +97,21 @@ func _test_1_twelve_dealership_cars_infinite_money_and_pbr_assets() -> void:
 	_assert_true(GameState.infinite_money and GameState.spend_coins(5000000) and GameState.coins >= 900000000,
 		"Infinite Cash Wallet (∞)", GameState.get_coins_display_text())
 
-	# Verify 1024x1024 PBR texture library & 44.1kHz stereo audio library
+	# Verify v5.0 2048x2048 Photorealistic PBR texture library & 44.1kHz stereo audio library
 	var road_tex := WorldArchitectureBuilder.get_tex("res://assets/textures/road_asphalt_albedo.png")
-	var city_tex := WorldArchitectureBuilder.get_tex("res://assets/textures/city_neon_facade_albedo.png")
+	var dubai_tex := WorldArchitectureBuilder.get_tex("res://assets/textures/dubai_glass_tower_albedo.png")
+	var tokyo_tex := WorldArchitectureBuilder.get_tex("res://assets/textures/tokyo_night_tower_albedo.png")
+	var foliage_tex := WorldArchitectureBuilder.get_tex("res://assets/textures/foliage_canopy_albedo.png")
+	var tire_tex := WorldArchitectureBuilder.get_tex("res://assets/textures/tire_tread_albedo.png")
 	var water_norm := WorldArchitectureBuilder.get_tex("res://assets/textures/water_normal_a.png")
-	_assert_true(road_tex != null and road_tex.get_width() == 1024 and city_tex != null and water_norm != null,
-		"1024x1024 Seamless PBR Albedo & Normal Texture Library Loaded",
-		"Resolution=%dx%d" % [road_tex.get_width() if road_tex != null else 0, road_tex.get_height() if road_tex != null else 0])
+	_assert_true(
+		road_tex != null and road_tex.get_width() >= 2048
+		and dubai_tex != null and dubai_tex.get_width() >= 2048
+		and tokyo_tex != null and tokyo_tex.get_width() >= 2048
+		and foliage_tex != null and tire_tex != null and water_norm != null,
+		"2048x2048 Photorealistic PBR Terrain, Skyscraper, Foliage & Tire Texture Library Loaded",
+		"Resolution=%dx%d" % [road_tex.get_width() if road_tex != null else 0, road_tex.get_height() if road_tex != null else 0]
+	)
 
 
 func _test_2_zero_start_rollback_and_first_try_uphill_launch() -> void:

@@ -396,17 +396,18 @@ static func _build_city_skyline(root: Node3D, terrain: Node3D, stations: Array[D
 				var base_xf := Transform3D(b, g_pos - Vector3(0.0, 8.0, 0.0))
 				var full_h := h + 8.0
 
-				var tint := Color(0.82, 0.90, 1.0) if is_tokyo_night else Color(0.98, 0.92, 0.78)
-				_add_box_uv(st_towers, Vector3(w, full_h, d), base_xf.translated_local(Vector3(0.0, full_h * 0.5, 0.0)), tint, 0.055)
+				var tint := Color(0.92, 0.96, 1.0) if is_tokyo_night else Color(1.0, 0.97, 0.92)
+				var uv_sc := 0.036 if is_tokyo_night else 0.032
+				_add_box_uv(st_towers, Vector3(w, full_h, d), base_xf.translated_local(Vector3(0.0, full_h * 0.5, 0.0)), tint, uv_sc)
 
 				# Stepped supertall spire tiers (Burj / Shinjuku style)
 				if h > 58.0:
 					var h2 := h * 0.36
-					_add_box_uv(st_towers, Vector3(w * 0.64, h2, d * 0.64), base_xf.translated_local(Vector3(0.0, full_h + h2 * 0.5, 0.0)), tint, 0.055)
-					var spire_c := Color(1.0, 0.16, 0.66) if is_tokyo_night else Color(1.0, 0.84, 0.32)
+					_add_box_uv(st_towers, Vector3(w * 0.64, h2, d * 0.64), base_xf.translated_local(Vector3(0.0, full_h + h2 * 0.5, 0.0)), tint, uv_sc)
+					var spire_c := Color(0.14, 0.92, 1.0) if is_tokyo_night else Color(1.0, 0.86, 0.42)
 					_add_box_uv(st_accents, Vector3(0.45, 14.0, 0.45), base_xf.translated_local(Vector3(0.0, full_h + h2 + 7.0, 0.0)), spire_c, 1.0)
 
-				# Vertical neon billboard blade on Tokyo front-row buildings!
+				# Sleek vertical neon billboard blade on Tokyo front-row buildings!
 				if is_tokyo_night and row == 0 and (tower_count % 2 == 0):
 					var neon_cols: Array[Color] = [Color(0.06, 0.92, 1.0), Color(1.0, 0.14, 0.58), Color(1.0, 0.76, 0.10), Color(0.28, 1.0, 0.54)]
 					var nc: Color = neon_cols[tower_count % neon_cols.size()]
@@ -428,18 +429,20 @@ static func _build_city_skyline(root: Node3D, terrain: Node3D, stations: Array[D
 	if tower_count > 0:
 		var t_mat := StandardMaterial3D.new()
 		t_mat.vertex_color_use_as_albedo = true
-		t_mat.albedo_texture = get_tex("res://assets/textures/city_neon_facade_albedo.png")
-		var fn := get_tex("res://assets/textures/city_neon_facade_normal.png")
+		var fac_prefix := "res://assets/textures/tokyo_night_tower" if is_tokyo_night else "res://assets/textures/dubai_glass_tower"
+		t_mat.albedo_texture = get_tex(fac_prefix + "_albedo.png")
+		var fn := get_tex(fac_prefix + "_normal.png")
 		if fn != null:
 			t_mat.normal_enabled = true
 			t_mat.normal_texture = fn
-		var fe := get_tex("res://assets/textures/city_neon_emission.png")
+			t_mat.normal_scale = 1.15
+		var fe := get_tex(fac_prefix + "_emission.png")
 		if fe != null:
 			t_mat.emission_enabled = true
 			t_mat.emission_texture = fe
-			t_mat.emission_energy_multiplier = 2.15 if is_tokyo_night else 0.75
-		t_mat.metallic = 0.62
-		t_mat.roughness = 0.24
+			t_mat.emission_energy_multiplier = 1.65 if is_tokyo_night else 0.42
+		t_mat.metallic = 0.62 if is_tokyo_night else 0.78
+		t_mat.roughness = 0.22 if is_tokyo_night else 0.14
 		st_towers.generate_normals()
 		st_towers.set_material(t_mat)
 
@@ -566,6 +569,12 @@ static func _build_countryside_villages(root: Node3D, terrain: Node3D, stations:
 	if added > 0:
 		var mat := StandardMaterial3D.new()
 		mat.vertex_color_use_as_albedo = true
+		mat.albedo_texture = get_tex("res://assets/textures/alpine_chalet_albedo.png")
+		var cn := get_tex("res://assets/textures/alpine_chalet_normal.png")
+		if cn != null:
+			mat.normal_enabled = true
+			mat.normal_texture = cn
+			mat.normal_scale = 1.25
 		mat.roughness = 0.80
 		st_vil.generate_normals()
 		st_vil.set_material(mat)
@@ -600,20 +609,26 @@ static func _build_alpine_chalets(root: Node3D, terrain: Node3D, stations: Array
 			if float(g["slope"]) < 0.62:
 				continue
 			var xf := Transform3D(b * Basis(Vector3.UP, rng.randf_range(-0.4, 0.4)), (g["pos"] as Vector3) - Vector3(0.0, 3.5, 0.0))
-			var roof_c := Color(0.94, 0.97, 1.0) if snowy_roof else Color(0.34, 0.20, 0.13)
-			_add_box_uv(st_ch, Vector3(8.6, 3.8, 9.6), xf.translated_local(Vector3(0, 1.9, 0)), Color(0.42, 0.42, 0.44), 0.5)
-			_add_box_uv(st_ch, Vector3(8.0, 4.4, 9.0), xf.translated_local(Vector3(0, 5.8, 0)), Color(0.48, 0.30, 0.16), 0.5)
+			var roof_c := Color(0.94, 0.97, 1.0) if snowy_roof else Color(0.38, 0.24, 0.16)
+			_add_box_uv(st_ch, Vector3(8.6, 3.8, 9.6), xf.translated_local(Vector3(0, 1.9, 0)), Color(0.86, 0.86, 0.88), 0.12)
+			_add_box_uv(st_ch, Vector3(8.0, 4.4, 9.0), xf.translated_local(Vector3(0, 5.8, 0)), Color(0.94, 0.88, 0.80), 0.12)
 			# Warm glowing chalet window strip
 			_add_box_uv(st_ch, Vector3(8.15, 1.1, 4.8), xf.translated_local(Vector3(0, 5.8, 0)), Color(1.0, 0.82, 0.36), 0.5)
 			var rl := xf.translated_local(Vector3(-2.3, 9.3, 0)) * Transform3D(Basis(Vector3.FORWARD, 0.68), Vector3.ZERO)
 			var rr := xf.translated_local(Vector3(2.3, 9.3, 0)) * Transform3D(Basis(Vector3.FORWARD, -0.68), Vector3.ZERO)
-			_add_box_uv(st_ch, Vector3(5.8, 0.42, 10.2), rl, roof_c, 0.5)
-			_add_box_uv(st_ch, Vector3(5.8, 0.42, 10.2), rr, roof_c, 0.5)
+			_add_box_uv(st_ch, Vector3(5.8, 0.42, 10.2), rl, roof_c, 0.25)
+			_add_box_uv(st_ch, Vector3(5.8, 0.42, 10.2), rr, roof_c, 0.25)
 			added += 1
 
 	if added > 0:
 		var mat := StandardMaterial3D.new()
 		mat.vertex_color_use_as_albedo = true
+		mat.albedo_texture = get_tex("res://assets/textures/alpine_chalet_albedo.png")
+		var cn := get_tex("res://assets/textures/alpine_chalet_normal.png")
+		if cn != null:
+			mat.normal_enabled = true
+			mat.normal_texture = cn
+			mat.normal_scale = 1.25
 		mat.roughness = 0.78
 		st_ch.generate_normals()
 		st_ch.set_material(mat)
