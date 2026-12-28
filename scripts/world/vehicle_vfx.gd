@@ -13,7 +13,12 @@ var is_paved_map: bool = true
 
 var _headlight_l: SpotLight3D
 var _headlight_r: SpotLight3D
+var _collision_flash_light: OmniLight3D
+var _collision_flash_energy: float = 0.0
 var _dust_emitter: CPUParticles3D
+var _exhaust_smoke_emitter: CPUParticles3D
+var _mud_splash_emitter: CPUParticles3D
+var _gravel_emitter: CPUParticles3D
 var _tire_smoke_emitter: CPUParticles3D
 var _water_spray_emitter: CPUParticles3D
 var _nitro_flame_emitter: CPUParticles3D
@@ -45,12 +50,12 @@ static func _get_wake_ring_texture() -> ImageTexture:
 	return _wake_ring_tex
 
 
-static func _make_soft_quad(size_m: float, color: Color, additive: bool = false) -> QuadMesh:
+static func _make_soft_quad(size_m: float, color: Color, additive: bool = false, hdr_boost: float = 1.0) -> QuadMesh:
 	var qm := QuadMesh.new()
 	qm.size = Vector2(size_m, size_m)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = MountainTerrainBuilder.get_soft_radial_particle_texture()
-	mat.albedo_color = color
+	mat.albedo_color = Color(color.r * hdr_boost, color.g * hdr_boost, color.b * hdr_boost, color.a)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if additive:
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
@@ -86,36 +91,94 @@ func setup(target: OffroadVehicle, paved_surface: bool = true) -> void:
 		hl_root.add_child(_headlight_r)
 		vehicle.add_child(hl_root)
 
+	# 1b. Temporary Dynamic Collision Flash OmniLight3D (illuminates nearby rock/road on major hits!)
+	_collision_flash_light = OmniLight3D.new()
+	_collision_flash_light.light_color = Color(1.0, 0.72, 0.34)
+	_collision_flash_light.light_energy = 0.0
+	_collision_flash_light.omni_range = 16.0
+	_collision_flash_light.omni_attenuation = 1.6
+	_collision_flash_light.shadow_enabled = false
+	_collision_flash_light.visible = false
+	add_child(_collision_flash_light)
+
 	# 2. Off-Road Gravel / Sand Dust Plume
 	_dust_emitter = CPUParticles3D.new()
 	_dust_emitter.emitting = false
 	_dust_emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	_dust_emitter.emission_box_extents = Vector3(0.85, 0.10, 0.35)
-	_dust_emitter.amount = maxi(6, int(14.0 * _quality_scale))
-	_dust_emitter.lifetime = 0.55
-	_dust_emitter.mesh = _make_soft_quad(0.62, Color(0.74, 0.64, 0.50, 0.36))
-	_dust_emitter.spread = 32.0
-	_dust_emitter.gravity = Vector3(0.0, 1.3, 0.0)
-	_dust_emitter.initial_velocity_min = 1.4
-	_dust_emitter.initial_velocity_max = 3.2
-	_dust_emitter.scale_amount_min = 0.7
-	_dust_emitter.scale_amount_max = 1.7
+	_dust_emitter.emission_box_extents = Vector3(0.95, 0.12, 0.40)
+	_dust_emitter.amount = maxi(8, int(18.0 * _quality_scale))
+	_dust_emitter.lifetime = 0.68
+	_dust_emitter.mesh = _make_soft_quad(0.72, Color(0.72, 0.62, 0.48, 0.38))
+	_dust_emitter.spread = 36.0
+	_dust_emitter.gravity = Vector3(0.4, 1.4, 0.0)
+	_dust_emitter.initial_velocity_min = 1.6
+	_dust_emitter.initial_velocity_max = 3.8
+	_dust_emitter.scale_amount_min = 0.75
+	_dust_emitter.scale_amount_max = 2.0
 	add_child(_dust_emitter)
 
-	# 3. Dense White/Silver Asphalt Drift & Burnout Tire Smoke!
+	# 2b. Subtle Exhaust Smoke Puffs (gradual expansion & wind drift)
+	_exhaust_smoke_emitter = CPUParticles3D.new()
+	_exhaust_smoke_emitter.emitting = false
+	_exhaust_smoke_emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_exhaust_smoke_emitter.emission_box_extents = Vector3(0.42, 0.05, 0.08)
+	_exhaust_smoke_emitter.amount = maxi(6, int(12.0 * _quality_scale))
+	_exhaust_smoke_emitter.lifetime = 0.85
+	_exhaust_smoke_emitter.mesh = _make_soft_quad(0.40, Color(0.56, 0.58, 0.62, 0.24))
+	_exhaust_smoke_emitter.spread = 22.0
+	_exhaust_smoke_emitter.gravity = Vector3(0.6, 1.6, 0.0)
+	_exhaust_smoke_emitter.initial_velocity_min = 1.2
+	_exhaust_smoke_emitter.initial_velocity_max = 2.8
+	_exhaust_smoke_emitter.scale_amount_min = 0.6
+	_exhaust_smoke_emitter.scale_amount_max = 2.1
+	add_child(_exhaust_smoke_emitter)
+
+	# 2c. Mud Splashes flung by rotating wheels in mud/rain!
+	_mud_splash_emitter = CPUParticles3D.new()
+	_mud_splash_emitter.emitting = false
+	_mud_splash_emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_mud_splash_emitter.emission_box_extents = Vector3(0.90, 0.08, 0.35)
+	_mud_splash_emitter.amount = maxi(8, int(18.0 * _quality_scale))
+	_mud_splash_emitter.lifetime = 0.46
+	_mud_splash_emitter.mesh = _make_soft_quad(0.28, Color(0.24, 0.16, 0.10, 0.86))
+	_mud_splash_emitter.spread = 42.0
+	_mud_splash_emitter.gravity = Vector3(0.0, -9.8, 0.0)
+	_mud_splash_emitter.initial_velocity_min = 3.2
+	_mud_splash_emitter.initial_velocity_max = 6.8
+	_mud_splash_emitter.scale_amount_min = 0.55
+	_mud_splash_emitter.scale_amount_max = 1.25
+	add_child(_mud_splash_emitter)
+
+	# 2d. Loose Gravel & Pebble Kick-Up on off-road trails
+	_gravel_emitter = CPUParticles3D.new()
+	_gravel_emitter.emitting = false
+	_gravel_emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_gravel_emitter.emission_box_extents = Vector3(0.92, 0.08, 0.35)
+	_gravel_emitter.amount = maxi(6, int(14.0 * _quality_scale))
+	_gravel_emitter.lifetime = 0.50
+	_gravel_emitter.mesh = _make_soft_quad(0.16, Color(0.56, 0.52, 0.46, 0.90))
+	_gravel_emitter.spread = 38.0
+	_gravel_emitter.gravity = Vector3(0.0, -9.8, 0.0)
+	_gravel_emitter.initial_velocity_min = 3.6
+	_gravel_emitter.initial_velocity_max = 7.2
+	_gravel_emitter.scale_amount_min = 0.6
+	_gravel_emitter.scale_amount_max = 1.2
+	add_child(_gravel_emitter)
+
+	# 3. Dense White/Silver Asphalt Drift & Hard-Braking Tire Smoke!
 	_tire_smoke_emitter = CPUParticles3D.new()
 	_tire_smoke_emitter.emitting = false
 	_tire_smoke_emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_tire_smoke_emitter.emission_box_extents = Vector3(0.92, 0.08, 0.30)
-	_tire_smoke_emitter.amount = maxi(10, int(22.0 * _quality_scale))
-	_tire_smoke_emitter.lifetime = 0.65
-	_tire_smoke_emitter.mesh = _make_soft_quad(0.78, Color(0.90, 0.93, 0.97, 0.44))
+	_tire_smoke_emitter.amount = maxi(10, int(24.0 * _quality_scale))
+	_tire_smoke_emitter.lifetime = 0.72
+	_tire_smoke_emitter.mesh = _make_soft_quad(0.84, Color(0.90, 0.93, 0.97, 0.44))
 	_tire_smoke_emitter.spread = 36.0
-	_tire_smoke_emitter.gravity = Vector3(0.0, 1.6, 0.0)
+	_tire_smoke_emitter.gravity = Vector3(0.3, 1.7, 0.0)
 	_tire_smoke_emitter.initial_velocity_min = 1.6
 	_tire_smoke_emitter.initial_velocity_max = 3.8
 	_tire_smoke_emitter.scale_amount_min = 0.85
-	_tire_smoke_emitter.scale_amount_max = 2.1
+	_tire_smoke_emitter.scale_amount_max = 2.2
 	add_child(_tire_smoke_emitter)
 
 	# 4. River Mist & Whitewater Droplet Spray
@@ -149,14 +212,14 @@ func setup(target: OffroadVehicle, paved_surface: bool = true) -> void:
 	_water_wake_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_water_wake_ring)
 
-	# 6. Additive Electric-Cyan / Blue Nitrous Exhaust Flame Stream
+	# 6. Additive Electric-Cyan / Blue HDR Nitrous Exhaust Flame Stream (blooms cleanly under ACES!)
 	_nitro_flame_emitter = CPUParticles3D.new()
 	_nitro_flame_emitter.emitting = false
 	_nitro_flame_emitter.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_nitro_flame_emitter.emission_box_extents = Vector3(0.46, 0.06, 0.08)
 	_nitro_flame_emitter.amount = maxi(12, int(24.0 * _quality_scale))
 	_nitro_flame_emitter.lifetime = 0.24
-	_nitro_flame_emitter.mesh = _make_soft_quad(0.46, Color(0.16, 0.85, 1.0, 0.92), true)
+	_nitro_flame_emitter.mesh = _make_soft_quad(0.46, Color(0.16, 0.85, 1.0, 0.92), true, 2.4)
 	_nitro_flame_emitter.spread = 13.0
 	_nitro_flame_emitter.gravity = Vector3.ZERO
 	_nitro_flame_emitter.initial_velocity_min = 10.0
@@ -180,19 +243,19 @@ func setup(target: OffroadVehicle, paved_surface: bool = true) -> void:
 	_splash_burst_emitter.initial_velocity_max = 8.6
 	add_child(_splash_burst_emitter)
 
-	# 8. Metallic Collision / Landing Spark Burst!
+	# 8. Bright HDR Metallic Collision / Landing Spark Burst!
 	_impact_spark_emitter = CPUParticles3D.new()
 	_impact_spark_emitter.emitting = false
 	_impact_spark_emitter.one_shot = true
 	_impact_spark_emitter.explosiveness = 0.94
-	_impact_spark_emitter.amount = 14
-	_impact_spark_emitter.lifetime = 0.34
-	_impact_spark_emitter.mesh = _make_soft_quad(0.24, Color(1.0, 0.72, 0.22, 0.95), true)
+	_impact_spark_emitter.amount = 18
+	_impact_spark_emitter.lifetime = 0.36
+	_impact_spark_emitter.mesh = _make_soft_quad(0.24, Color(1.0, 0.72, 0.22, 0.98), true, 3.6)
 	_impact_spark_emitter.direction = Vector3(0.0, 0.8, -0.5).normalized()
 	_impact_spark_emitter.spread = 95.0
 	_impact_spark_emitter.gravity = Vector3(0.0, -9.8, 0.0)
-	_impact_spark_emitter.initial_velocity_min = 4.5
-	_impact_spark_emitter.initial_velocity_max = 10.5
+	_impact_spark_emitter.initial_velocity_min = 5.0
+	_impact_spark_emitter.initial_velocity_max = 12.0
 	add_child(_impact_spark_emitter)
 
 	# 9. Additive Gold Coin Sparkle Burst
@@ -202,7 +265,7 @@ func setup(target: OffroadVehicle, paved_surface: bool = true) -> void:
 	_coin_emitter.explosiveness = 0.95
 	_coin_emitter.amount = 10
 	_coin_emitter.lifetime = 0.38
-	_coin_emitter.mesh = _make_soft_quad(0.32, Color(1.0, 0.86, 0.20, 0.92), true)
+	_coin_emitter.mesh = _make_soft_quad(0.32, Color(1.0, 0.86, 0.20, 0.92), true, 2.2)
 	_coin_emitter.direction = Vector3(0.0, 1.0, 0.0)
 	_coin_emitter.spread = 110.0
 	_coin_emitter.gravity = Vector3(0.0, -5.0, 0.0)
@@ -264,9 +327,14 @@ func _on_water_splash(_intensity: float, world_pos: Vector3) -> void:
 
 
 func _on_landing_or_collision_impact(intensity: float, world_pos: Vector3) -> void:
-	if _impact_spark_emitter != null and intensity > 0.25:
+	if _impact_spark_emitter != null and intensity > 0.22:
 		_impact_spark_emitter.global_position = world_pos + Vector3(0.0, 0.32, 0.0)
 		_impact_spark_emitter.restart()
+	if _collision_flash_light != null and intensity > 0.32:
+		_collision_flash_light.global_position = world_pos + Vector3(0.0, 0.65, 0.0)
+		_collision_flash_energy = maxf(_collision_flash_energy, clampf(intensity * 5.2, 1.2, 6.5))
+		_collision_flash_light.light_energy = _collision_flash_energy
+		_collision_flash_light.visible = true
 
 
 func _process(delta: float) -> void:
@@ -285,9 +353,24 @@ func _process(delta: float) -> void:
 		_nitro_flame_emitter.direction = back_dir
 		_nitro_flame_emitter.emitting = vehicle.is_nitro_active
 
+	# Decay temporary dynamic collision light flash
+	if _collision_flash_energy > 0.01 and _collision_flash_light != null:
+		_collision_flash_energy = maxf(0.0, _collision_flash_energy - delta * 22.0)
+		_collision_flash_light.light_energy = _collision_flash_energy
+		if _collision_flash_energy <= 0.01:
+			_collision_flash_light.visible = false
+
+	# Subtle exhaust smoke puffs when engine running & accelerating (non-nitro)
+	if _exhaust_smoke_emitter != null:
+		_exhaust_smoke_emitter.global_position = v_pos + back_dir * (csize.z * 0.52) + Vector3(0.0, 0.14, 0.0)
+		_exhaust_smoke_emitter.direction = (back_dir * 0.85 + Vector3(0.0, 0.35, 0.0)).normalized()
+		_exhaust_smoke_emitter.emitting = (not vehicle.is_nitro_active and (vehicle.throttle_input > 0.15 or spd < 12.0))
+
 	if vehicle.is_in_water and vehicle.water_depth_m > 0.04:
 		_dust_emitter.emitting = false
 		_tire_smoke_emitter.emitting = false
+		_mud_splash_emitter.emitting = false
+		_gravel_emitter.emitting = false
 		_water_spray_emitter.global_position = Vector3(v_pos.x, vehicle.water_surface_world_y + 0.08, v_pos.z)
 		_water_spray_emitter.direction = (back_dir * 0.7 + Vector3(0.0, 1.0, 0.0)).normalized()
 		_water_spray_emitter.emitting = (spd > 3.5 or slip > 0.18)
@@ -303,11 +386,31 @@ func _process(delta: float) -> void:
 	_water_spray_emitter.emitting = false
 	_water_wake_ring.visible = false
 
-	# Distinguish crisp white Asphalt Tire Drift Smoke vs Off-Road Gravel Dust!
 	var grounded := (vehicle.grounded_wheel_count >= 1)
+	var hard_braking := grounded and spd > 22.0 and (vehicle.brake_input > 0.55 or vehicle.handbrake_input > 0.45)
+
+	# Mud splashes when spinning wheels in mud
+	if _mud_splash_emitter != null:
+		if grounded and vehicle.is_in_mud and (spd > 6.0 or slip > 0.22):
+			_mud_splash_emitter.global_position = rear_pos
+			_mud_splash_emitter.direction = (back_dir * 0.75 + Vector3(0.0, 0.95, 0.0)).normalized()
+			_mud_splash_emitter.emitting = true
+		else:
+			_mud_splash_emitter.emitting = false
+
+	# Loose gravel kick-up on off-road mountain tracks
+	if _gravel_emitter != null:
+		if grounded and not is_paved_map and not vehicle.is_in_mud and (spd > 18.0 or slip > 0.28):
+			_gravel_emitter.global_position = rear_pos
+			_gravel_emitter.direction = (back_dir * 0.8 + Vector3(0.0, 0.72, 0.0)).normalized()
+			_gravel_emitter.emitting = true
+		else:
+			_gravel_emitter.emitting = false
+
+	# Distinguish crisp white Asphalt Drift/Braking Smoke vs Off-Road Dust Clouds!
 	if is_paved_map and not vehicle.is_in_mud:
 		_dust_emitter.emitting = false
-		if grounded and slip > 0.34:
+		if grounded and (slip > 0.34 or hard_braking):
 			_tire_smoke_emitter.global_position = rear_pos
 			_tire_smoke_emitter.direction = (back_dir + Vector3(0.0, 0.45, 0.0)).normalized()
 			_tire_smoke_emitter.emitting = true
@@ -315,7 +418,7 @@ func _process(delta: float) -> void:
 			_tire_smoke_emitter.emitting = false
 	else:
 		_tire_smoke_emitter.emitting = false
-		if grounded and (spd > 14.0 or slip > 0.26):
+		if grounded and (spd > 14.0 or slip > 0.26 or hard_braking):
 			_dust_emitter.global_position = rear_pos
 			_dust_emitter.direction = (back_dir + Vector3(0.0, 0.45, 0.0)).normalized()
 			_dust_emitter.emitting = true

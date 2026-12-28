@@ -98,29 +98,42 @@ func _build_3d_showroom_diorama() -> void:
 	var world_env := WorldEnvironment.new()
 	var env := Environment.new()
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.04, 0.12, 0.30)
-	sky_mat.sky_horizon_color = Color(0.88, 0.46, 0.24)
-	sky_mat.ground_horizon_color = Color(0.12, 0.14, 0.18)
-	sky_mat.ground_bottom_color = Color(0.04, 0.05, 0.08)
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://shaders/atmospheric_volumetric_sky.gdshader")
+	sky_mat.set_shader_parameter("sky_top_tint", Color(0.05, 0.14, 0.36))
+	sky_mat.set_shader_parameter("sky_horizon_tint", Color(0.92, 0.46, 0.22))
+	sky_mat.set_shader_parameter("ground_tint", Color(0.10, 0.12, 0.16))
+	sky_mat.set_shader_parameter("sun_color_tint", Color(1.0, 0.74, 0.42))
+	sky_mat.set_shader_parameter("cloud_coverage", 0.56)
+	sky_mat.set_shader_parameter("cloud_density", 0.92)
+	sky_mat.set_shader_parameter("cloud_steps", 16)
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.62, 0.70, 0.84)
-	env.ambient_light_energy = 0.92
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.85
+	env.ambient_light_color = Color(0.56, 0.64, 0.78)
+	env.ambient_light_energy = 0.82
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.96
+	env.glow_enabled = true
+	env.glow_hdr_threshold = 1.48
+	env.glow_intensity = 0.40
+	env.glow_bloom = 0.10
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.32, 0.26, 0.34)
-	env.fog_density = 0.0022
-	env.fog_sky_affect = 0.25
+	env.fog_light_color = Color(0.30, 0.24, 0.32)
+	env.fog_density = 0.0018
+	env.fog_sky_affect = 0.14
 	world_env.environment = env
 	add_child(world_env)
 
 	_menu_sun = DirectionalLight3D.new()
-	_menu_sun.light_color = Color(1.0, 0.92, 0.80)
-	_menu_sun.light_energy = 1.48
-	_menu_sun.rotation_degrees = Vector3(-34.0, 38.0, 0.0)
+	_menu_sun.light_color = Color(1.0, 0.88, 0.72)
+	_menu_sun.light_energy = 1.38
+	_menu_sun.rotation_degrees = Vector3(-18.0, 38.0, 0.0)
 	_menu_sun.shadow_enabled = (int(GameState.settings.get("shadow_quality", 2)) > 0) if GameState != null else false
 	add_child(_menu_sun)
 

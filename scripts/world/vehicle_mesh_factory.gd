@@ -82,11 +82,10 @@ static func build_vehicle_body(spec: Dictionary) -> Dictionary:
 		_:
 			exhaust_positions = _bake_rubicon_jeep(st_body, st_glass, csize, half_wb, p_col, s_col, a_col, chrome_col, dark_grill_col)
 
-	var body_mat := StandardMaterial3D.new()
-	body_mat.vertex_color_use_as_albedo = true
-	body_mat.metallic = 0.56
-	body_mat.roughness = 0.22
-	body_mat.clearcoat_enabled = false # Fast mobile PBR specular!
+	var body_mat := ShaderMaterial.new()
+	body_mat.shader = preload("res://shaders/vehicle_pbr_paint.gdshader")
+	body_mat.set_shader_parameter("wetness", 0.0)
+	body_mat.set_shader_parameter("trail_dust_amount", 0.10 if style in ["lamborghini", "mclaren", "bugatti", "rolls_royce", "porsche", "bmw"] else 0.22)
 	st_body.set_material(body_mat)
 
 	var body_mi := MeshInstance3D.new()
@@ -96,10 +95,13 @@ static func build_vehicle_body(spec: Dictionary) -> Dictionary:
 
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.vertex_color_use_as_albedo = true
-	glass_mat.albedo_color = Color(0.08, 0.14, 0.22, 0.86)
+	glass_mat.albedo_color = Color(0.06, 0.11, 0.17, 0.78)
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.metallic = 0.78
-	glass_mat.roughness = 0.08
+	glass_mat.metallic = 0.0
+	glass_mat.roughness = 0.05
+	glass_mat.clearcoat_enabled = true
+	glass_mat.clearcoat = 1.0
+	glass_mat.clearcoat_roughness = 0.04
 	st_glass.set_material(glass_mat)
 
 	var glass_mi := MeshInstance3D.new()
@@ -557,10 +559,9 @@ static func build_wheel_mesh(radius: float, width: float, rim_color: Color, is_l
 		hub.rings = 1
 		_append_prim_to_st(st, hub, Transform3D(rot_z, Vector3.ZERO), caliper_color)
 
-		var w_mat := StandardMaterial3D.new()
-		w_mat.vertex_color_use_as_albedo = true
-		w_mat.roughness = 0.46
-		w_mat.metallic = 0.42
+		var w_mat := ShaderMaterial.new()
+		w_mat.shader = preload("res://shaders/wheel_pbr.gdshader")
+		w_mat.set_shader_parameter("wetness", 0.0)
 		st.set_material(w_mat)
 		_wheel_mesh_cache[cache_key] = st.commit()
 
@@ -584,7 +585,7 @@ static func build_suspension_strut(spring_color: Color) -> Node3D:
 		rod.height = 0.54
 		rod.radial_segments = 8
 		rod.rings = 1
-		_append_prim_to_st(st, rod, Transform3D.IDENTITY, Color(0.75, 0.78, 0.84))
+		_append_prim_to_st(st, rod, Transform3D.IDENTITY, Color(0.84, 0.87, 0.92))
 
 		var coil := CylinderMesh.new()
 		coil.top_radius = 0.072
@@ -596,8 +597,8 @@ static func build_suspension_strut(spring_color: Color) -> Node3D:
 
 		var smat := StandardMaterial3D.new()
 		smat.vertex_color_use_as_albedo = true
-		smat.metallic = 0.45
-		smat.roughness = 0.36
+		smat.metallic = 0.92
+		smat.roughness = 0.18
 		st.set_material(smat)
 		_strut_mesh_cache[key] = st.commit()
 

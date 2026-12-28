@@ -26,6 +26,7 @@ var race_route_length: float = 1200.0
 var total_road_length: float = 1200.0
 var spawn_transform: Transform3D = Transform3D.IDENTITY
 var terrain_shader_mat: ShaderMaterial
+var _foliage_mats: Array[ShaderMaterial] = []
 var free_roam_mode: bool = false
 
 var _stations: Array[Dictionary] = []
@@ -102,6 +103,7 @@ func build_level(data: Dictionary, wetness_override: float = 0.0) -> void:
 	_activated_checkpoints.clear()
 	_coin_positions.clear()
 	_coin_collected_flags.clear()
+	_foliage_mats.clear()
 	_coin_multimesh = null
 	_finish_triggered = false
 
@@ -143,8 +145,25 @@ func build_level(data: Dictionary, wetness_override: float = 0.0) -> void:
 
 
 func set_wetness(wet: float) -> void:
+	var w := clampf(wet, 0.0, 1.0)
 	if terrain_shader_mat != null:
-		terrain_shader_mat.set_shader_parameter("wetness", clampf(wet, 0.0, 1.0))
+		terrain_shader_mat.set_shader_parameter("wetness", w)
+	for fm in _foliage_mats:
+		if fm != null:
+			fm.set_shader_parameter("wetness", w)
+
+
+func set_atmosphere_params(sun_dir: Vector3, sun_tint: Color, haze_col: Color, haze_dens: float, wind_str: float, lightning: float) -> void:
+	if terrain_shader_mat != null:
+		terrain_shader_mat.set_shader_parameter("sun_dir", sun_dir)
+		terrain_shader_mat.set_shader_parameter("sun_tint", sun_tint)
+		terrain_shader_mat.set_shader_parameter("haze_color", haze_col)
+		terrain_shader_mat.set_shader_parameter("haze_density", haze_dens)
+		terrain_shader_mat.set_shader_parameter("lightning_flash", lightning)
+	for fm in _foliage_mats:
+		if fm != null:
+			fm.set_shader_parameter("wind_strength", wind_str)
+			fm.set_shader_parameter("lightning_flash", lightning)
 
 
 func set_texture_detail_level(detail_lvl: int) -> void:
@@ -1250,7 +1269,14 @@ func _generate_distant_360_horizon_peaks() -> void:
 	mat.vertex_color_use_as_albedo = true
 	var r_prefix := "res://assets/textures/canyon_sandstone" if String(level_data.get("rock_tex", "cliff")) == "sandstone" else "res://assets/textures/rock_cliff"
 	mat.albedo_texture = WorldArchitectureBuilder.get_tex(r_prefix + "_albedo.png")
-	mat.roughness = 0.92
+	var r_norm := WorldArchitectureBuilder.get_tex(r_prefix + "_normal.png")
+	if r_norm != null:
+		mat.normal_enabled = true
+		mat.normal_texture = r_norm
+		mat.normal_scale = 1.35
+	mat.uv1_scale = Vector3(2.5, 2.5, 1.0)
+	mat.metallic = 0.0
+	mat.roughness = 0.90
 
 	var min_x := INF; var max_x := -INF
 	var min_z := INF; var max_z := -INF
@@ -1467,9 +1493,12 @@ func _spawn_multimesh_forest_and_cliff_posts() -> void:
 		VehicleMeshFactory._append_prim_to_st(st_bush, sp, Transform3D(Basis.IDENTITY, Vector3(0, 0.45, 0)), bush_col)
 		VehicleMeshFactory._append_prim_to_st(st_bush, sp, Transform3D(Basis.IDENTITY.scaled(Vector3(0.75, 0.85, 0.75)), Vector3(0.45, 0.38, 0.25)), bush_col.lightened(0.12))
 		VehicleMeshFactory._append_prim_to_st(st_bush, sp, Transform3D(Basis.IDENTITY.scaled(Vector3(0.70, 0.80, 0.70)), Vector3(-0.42, 0.35, -0.22)), bush_col.darkened(0.10))
-		var bmat := StandardMaterial3D.new()
-		bmat.vertex_color_use_as_albedo = true
-		bmat.roughness = 0.86
+		var bmat := ShaderMaterial.new()
+		bmat.shader = preload("res://shaders/foliage_wind_sss.gdshader")
+		bmat.set_shader_parameter("sway_amplitude", 0.22)
+		bmat.set_shader_parameter("translucency_strength", 0.52)
+		bmat.set_shader_parameter("base_roughness", 0.84)
+		_foliage_mats.append(bmat)
 		st_bush.set_material(bmat)
 
 		var bmm := MultiMesh.new()
@@ -1496,9 +1525,12 @@ func _spawn_multimesh_forest_and_cliff_posts() -> void:
 			var cone := CylinderMesh.new()
 			cone.top_radius = 0.02; cone.bottom_radius = 0.26; cone.height = 0.85; cone.radial_segments = 4
 			VehicleMeshFactory._append_prim_to_st(st_gr, cone, b_xf, g_col.lightened(float(blade) * 0.03))
-		var gmat := StandardMaterial3D.new()
-		gmat.vertex_color_use_as_albedo = true
-		gmat.roughness = 0.88
+		var gmat := ShaderMaterial.new()
+		gmat.shader = preload("res://shaders/foliage_wind_sss.gdshader")
+		gmat.set_shader_parameter("sway_amplitude", 0.48)
+		gmat.set_shader_parameter("translucency_strength", 0.68)
+		gmat.set_shader_parameter("base_roughness", 0.86)
+		_foliage_mats.append(gmat)
 		st_gr.set_material(gmat)
 
 		var gmm := MultiMesh.new()
@@ -1642,9 +1674,12 @@ func _build_detailed_tree_species_mesh(tree_style: String, _base_green: Color) -
 					s_cap.radial_segments = 8
 					VehicleMeshFactory._append_prim_to_st(st_t, s_cap, Transform3D(Basis(Vector3.UP, float(tier) * 0.4), Vector3(0, ys[tier] + 0.38, 0)), Color(0.92, 0.96, 1.0))
 
-	var tree_mat := StandardMaterial3D.new()
-	tree_mat.vertex_color_use_as_albedo = true
-	tree_mat.roughness = 0.84
+	var tree_mat := ShaderMaterial.new()
+	tree_mat.shader = preload("res://shaders/foliage_wind_sss.gdshader")
+	tree_mat.set_shader_parameter("sway_amplitude", 0.14 if tree_style != "palm" else 0.28)
+	tree_mat.set_shader_parameter("translucency_strength", 0.42 if tree_style != "cactus" else 0.12)
+	tree_mat.set_shader_parameter("base_roughness", 0.82)
+	_foliage_mats.append(tree_mat)
 	st_t.generate_normals()
 	st_t.set_material(tree_mat)
 	return st_t.commit()

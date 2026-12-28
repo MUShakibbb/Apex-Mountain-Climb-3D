@@ -82,5 +82,5 @@ void fragment() {
 	ALPHA = clamp(mix(water_alpha, 0.94, max(total_foam * 0.85, fresnel * 0.45)), 0.52, 0.96);
 	ROUGHNESS = mix(0.045, 0.58, total_foam);
 	SPECULAR = 0.95;
-	METALLIC = mix(0.14, 0.0, total_foam);
+	METALLIC = 0.0;
 }

@@ -90,6 +90,9 @@ func _capture_aaa_worlds_and_cockpit() -> void:
 	var jb_start := float((jungle_lv["bridge_zones"][0] as Dictionary)["start"]) - 0.014
 	await _run_world_shot(4, "rolls_royce", jb_start, 34, false, 0, 0.0, "v4_09_amazon_jungle_waterfall.png", false)
 
+	# Shot 10: v4.3 Storm Volumetric Clouds, Triplanar Cliffs & Wet Glossy Paint (Alpine Pass in Storm!)
+	await _run_world_shot(0, "sakib", 0.28, 34, true, 0, 0.0, "v43_10_alpine_storm_clouds.png", false, "storm")
+
 	# Exact Reproduction & Verification of User Smartphone Report:
 	# Titan Raptor R 4x4 (green pickup) on Map 4 • Dubai Highway • FREE ROAM right at 1572m across ALL 5 Camera Modes!
 	await _capture_dubai_freeroam_1572m_all_5_cams()
@@ -156,10 +159,10 @@ func _capture_dubai_freeroam_1572m_all_5_cams() -> void:
 	await _wait_frames(6)
 
 
-func _run_world_shot(map_idx: int, vid: String, start_frac: float, drive_frames: int, fire_nitro: bool, cam_mode: int, extra_steer: float, out_name: String, free_roam: bool = false) -> void:
+func _run_world_shot(map_idx: int, vid: String, start_frac: float, drive_frames: int, fire_nitro: bool, cam_mode: int, extra_steer: float, out_name: String, free_roam: bool = false, weather_ov: String = "default") -> void:
 	GameState.select_biome_map(map_idx, free_roam)
 	GameState.selected_vehicle_id = vid
-	GameState.selected_weather_override = "default"
+	GameState.selected_weather_override = weather_ov
 	GameState.update_setting("camera_distance_preset", cam_mode)
 
 	var gw_scene: PackedScene = load("res://scenes/game_world.tscn")

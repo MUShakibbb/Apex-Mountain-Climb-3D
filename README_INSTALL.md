@@ -1,8 +1,20 @@
-# Apex Mountain Climb 3D — v4.2.1 AAA Legends Overhaul (Android ARM64)
+# Apex Mountain Climb 3D — v4.3.0 Photorealistic Graphics Overhaul (Android ARM64)
 
 A complete AAA-overhauled 3D supercar & off-road racing game built with **Godot 4.8**, **GDScript**, **Godot 3D Vehicle Physics (`VehicleBody3D` / `VehicleWheel3D`)**, and the **Vulkan Mobile** renderer.
 
-## What's New in v4.2.1 (Proportional 0.5×–0.6× Asphalt-9 Jump Flight Time)
+## What's New in v4.3.0 (Photorealistic Graphics Overhaul — Zero Physics Changes)
+- **100% Untouched Vehicle Physics**: `scripts/physics/offroad_vehicle.gd` has a verified `0`-line diff vs `v4.2.1`, keeping your exact `0.53×` proportional jump flight time, effortless car-to-car crash recovery, 22° uphill climbing, river buoyancy, and all 5 camera modes intact.
+- **Physically Based Rayleigh/Mie Atmospheric Sky & Half-Res Volumetric Clouds** (`shaders/atmospheric_volumetric_sky.gdshader`):
+  - Analytical Rayleigh & Henyey-Greenstein Mie scattering paired with ray-marched 3D Perlin-Worley volumetric clouds running in a native `AT_HALF_RES_PASS` (4× faster on mobile GPUs!) with 5 sun light-march self-shadow samples, luminous sunlit rims, starry night skies, and dramatic storm lightning cloud illumination.
+  - Real-time sky IBL reflections (`REFLECTION_SOURCE_SKY` + `AMBIENT_SOURCE_SKY`), **ACES Filmic Tone Mapping**, and **Selective HDR Bloom** (`threshold = 1.48`) across all 10 worlds and the 3D Showroom.
+- **True Triplanar PBR Mountain Cliffs, Wind-Sway Foliage & Automotive Clearcoat Paint**:
+  - **Triplanar Terrain (`shaders/mountain_terrain.gdshader`)**: True 3-axis cliff rock projection (zero vertical cliff stretching), geological strata bands, moss on ledges, calibrated wet puddle sheen, and aerial perspective distance haze matched to the sky horizon.
+  - **Wind-Sway Backlit Foliage (`shaders/foliage_wind_sss.gdshader`)**: Root-anchored wind gusts + thin-object backlit sunlight transmission (`BACKLIGHT`) across all 5 tree species, bushes, and grass.
+  - **Metallic Clearcoat Vehicles & Non-Metal Rubber Tires (`shaders/vehicle_pbr_paint.gdshader`, `shaders/wheel_pbr.gdshader`)**: Deep candy-metallic clearcoat reflections, subtle rocker-sill trail patina, rain gloss sync, and strict `METALLIC = 0.0` rubber tires vs `0.95` polished alloy rims — preserving 1-draw-call mobile batching.
+- **Upgraded Vehicle Particle VFX & 6-Stage Cinematic Post-Processing** (`shaders/speed_motion_blur.gdshader`, `scripts/world/vehicle_vfx.gd`):
+  - Adds dynamic temporary collision flash lighting (`OmniLight3D`), exhaust puffs, mud splashes, loose gravel kick-up, hard-braking tire smoke, live projected radial Sunlight Shafts (God Rays), cool-teal/warm-highlight cinematic color grading, vignette, and fine film grain — all strictly on `CanvasLayer 1` below the razor-sharp `CanvasLayer 2` HUD!
+
+## What's Included from v4.2.1 (Proportional 0.5×–0.6× Asphalt-9 Jump Flight Time)
 - **Proportional `0.55×` Flight-Time Reduction**: Calibrated pure airborne gravity (`~1.84G` while wheels are off the ground, with zero artificial upward launch clamp) + horizontal-only mid-air Nitro thrust so every jump naturally cuts previous floaty flight time to **~55% (`0.5×–0.6×`)** across small hops, hill crests, and huge jumps while preserving authentic jump arcs and clean flat landings.
 - **Balanced Ground-Effect Aero & Smooth Landings**: Keeps grounded ramps lively while gently leveling pitch/roll in mid-air and absorbing landing bounce smoothly (100% preserving steep 22° mountain climbing and river buoyancy).
 

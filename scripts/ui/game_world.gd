@@ -98,43 +98,80 @@ func _exit_tree() -> void:
 		AudioManager.stop_ambience()
 
 
+var _post_fx_strength: float = 0.85
+var _motion_blur_enabled: bool = true
+
+
 func _setup_environment_and_lighting() -> void:
 	var env_cfg: Dictionary = level_data.get("environment", {})
+	var is_night := bool(level_data.get("is_night", false))
 
 	world_env = WorldEnvironment.new()
 	var env := Environment.new()
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = env_cfg.get("sky_top", Color(0.12, 0.42, 0.84))
-	sky_mat.sky_horizon_color = env_cfg.get("sky_horizon", Color(0.66, 0.84, 0.97))
-	sky_mat.ground_horizon_color = env_cfg.get("ground_horizon", Color(0.30, 0.38, 0.34))
-	sky_mat.ground_bottom_color = Color(0.08, 0.09, 0.12)
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://shaders/atmospheric_volumetric_sky.gdshader")
+	sky_mat.set_shader_parameter("sky_top_tint", env_cfg.get("sky_top", Color(0.12, 0.42, 0.84)))
+	sky_mat.set_shader_parameter("sky_horizon_tint", env_cfg.get("sky_horizon", Color(0.66, 0.84, 0.97)))
+	sky_mat.set_shader_parameter("ground_tint", env_cfg.get("ground_horizon", Color(0.30, 0.38, 0.34)))
+	sky_mat.set_shader_parameter("sun_color_tint", env_cfg.get("sun_color", Color(1.0, 0.92, 0.78)))
+	sky_mat.set_shader_parameter("night_factor", 1.0 if is_night else 0.0)
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = env_cfg.get("sky_horizon", Color(0.68, 0.80, 0.92)).lerp(Color.WHITE, 0.35)
-	env.ambient_light_energy = 0.92
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.88
+	env.ambient_light_color = env_cfg.get("sky_horizon", Color(0.68, 0.80, 0.92)).lerp(Color.WHITE, 0.30)
+	env.ambient_light_energy = 0.88
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.98
+	env.glow_enabled = true
+	env.glow_hdr_threshold = 1.48
+	env.glow_hdr_scale = 1.4
+	env.glow_intensity = 0.38
+	env.glow_strength = 0.88
+	env.glow_bloom = 0.10
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
 	env.fog_light_color = env_cfg.get("fog_color", Color(0.66, 0.80, 0.92))
-	env.fog_density = float(env_cfg.get("fog_density", 0.0010))
-	env.fog_sky_affect = 0.28
+	env.fog_density = float(env_cfg.get("fog_density", 0.00075))
+	env.fog_sky_affect = 0.14
 	world_env.environment = env
 	add_child(world_env)
 
 	sun_light = DirectionalLight3D.new()
-	sun_light.light_color = env_cfg.get("sun_color", Color(1.0, 0.96, 0.88))
-	sun_light.light_energy = float(env_cfg.get("sun_energy", 1.35))
+	sun_light.light_color = env_cfg.get("sun_color", Color(1.0, 0.94, 0.84))
+	sun_light.light_energy = float(env_cfg.get("sun_energy", 1.42))
 	sun_light.rotation_degrees = Vector3(
-		float(env_cfg.get("sun_pitch_deg", -45.0)),
-		float(env_cfg.get("sun_yaw_deg", 35.0)),
+		float(env_cfg.get("sun_pitch_deg", -34.0)),
+		float(env_cfg.get("sun_yaw_deg", 32.0)),
 		0.0
 	)
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun_light.directional_shadow_max_distance = 82.0
 	add_child(sun_light)
+
+
+func _sync_vehicle_pbr_wetness(wet: float) -> void:
+	if vehicle == null:
+		return
+	var w := clampf(wet, 0.0, 1.0)
+	var stack: Array[Node] = [vehicle]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			var mi := cur as MeshInstance3D
+			var mat := mi.material_override as ShaderMaterial
+			if mat == null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+				mat = mi.mesh.surface_get_material(0) as ShaderMaterial
+			if mat != null and mat.shader != null:
+				var sp := String(mat.shader.resource_path)
+				if sp.ends_with("vehicle_pbr_paint.gdshader") or sp.ends_with("wheel_pbr.gdshader"):
+					mat.set_shader_parameter("wetness", w)
+		for ch in cur.get_children():
+			stack.append(ch)
 
 
 func _setup_terrain_weather_and_vehicles() -> void:
@@ -189,8 +226,10 @@ func _setup_terrain_weather_and_vehicles() -> void:
 
 	weather_system = WeatherSystem.new()
 	add_child(weather_system)
-	weather_system.setup(active_weather, chase_camera, sun_light, world_env, level_data.get("environment", {}))
-	terrain_builder.set_wetness(weather_system.get_wetness_amount())
+	weather_system.setup(active_weather, chase_camera, sun_light, world_env, level_data.get("environment", {}), terrain_builder)
+	var wet_amt := weather_system.get_wetness_amount()
+	terrain_builder.set_wetness(wet_amt)
+	_sync_vehicle_pbr_wetness(wet_amt)
 
 	traffic_system = TrafficAndObstacles.new()
 	traffic_system.name = "TrafficAndObstacles"
@@ -217,6 +256,8 @@ func _setup_motion_blur_layer() -> void:
 	_motion_blur_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_motion_blur_mat = ShaderMaterial.new()
 	_motion_blur_mat.shader = preload("res://shaders/speed_motion_blur.gdshader")
+	_motion_blur_mat.set_shader_parameter("is_night_map", 1.0 if bool(level_data.get("is_night", false)) else 0.0)
+	_motion_blur_mat.set_shader_parameter("post_fx_strength", _post_fx_strength)
 	_motion_blur_rect.material = _motion_blur_mat
 	_motion_blur_layer.add_child(_motion_blur_rect)
 
@@ -309,7 +350,17 @@ func _apply_graphics_settings() -> void:
 	var quality := String(GameState.settings.get("graphics_quality", "high"))
 	var shadow_q := clampi(int(GameState.settings.get("shadow_quality", 2)), 0, 3)
 	var tex_q := clampi(int(GameState.settings.get("texture_quality", 2)), 0, 3)
-	var blur_on := bool(GameState.settings.get("motion_blur", true))
+	_motion_blur_enabled = bool(GameState.settings.get("motion_blur", true))
+
+	match quality:
+		"turbo":
+			_post_fx_strength = 0.0
+		"low":
+			_post_fx_strength = 0.35
+		"medium", "auto":
+			_post_fx_strength = 0.72
+		_:
+			_post_fx_strength = 0.88
 
 	if sun_light != null:
 		sun_light.shadow_enabled = (shadow_q > 0)
@@ -319,8 +370,14 @@ func _apply_graphics_settings() -> void:
 	if terrain_builder != null:
 		terrain_builder.set_texture_detail_level(tex_q)
 
+	if weather_system != null:
+		weather_system.set_cloud_quality(quality)
+
 	if world_env != null and world_env.environment != null:
-		world_env.environment.fog_enabled = not (quality in ["turbo", "low"])
+		var env := world_env.environment
+		env.fog_enabled = not (quality in ["turbo", "low"])
+		env.glow_enabled = not (quality == "turbo")
+		env.glow_intensity = 0.28 if quality == "low" else (0.42 if quality in ["medium", "auto"] else 0.48)
 
 	if chase_camera != null:
 		match quality:
@@ -337,7 +394,12 @@ func _apply_graphics_settings() -> void:
 			chase_camera.set_preset_index(desired_cam, false)
 
 	if _motion_blur_layer != null:
-		_motion_blur_layer.visible = blur_on
+		_motion_blur_layer.visible = (_motion_blur_enabled or _post_fx_strength > 0.01)
+	if _motion_blur_mat != null:
+		_motion_blur_mat.set_shader_parameter("post_fx_strength", _post_fx_strength)
+		if not _motion_blur_enabled:
+			_motion_blur_mat.set_shader_parameter("blur_strength", 0.0)
+			_motion_blur_mat.set_shader_parameter("nitro_intensity", 0.0)
 
 	var vp := get_viewport()
 	if vp != null:
@@ -345,15 +407,39 @@ func _apply_graphics_settings() -> void:
 
 
 func _process(delta: float) -> void:
-	# Update Radial Speed & Nitro Motion Blur Uniforms
+	# Update 6-Stage Cinematic Post-Processing (Peripheral Motion Blur + Sun God Rays + Film Grading)
 	if _motion_blur_layer != null and _motion_blur_layer.visible and _motion_blur_mat != null and vehicle != null:
-		var spd_factor := clampf((vehicle.speed_kmh - 68.0) / 135.0, 0.0, 0.85)
-		var nit_f := 1.0 if vehicle.is_nitro_active else 0.0
-		var total_blur := clampf(spd_factor + nit_f * 0.55, 0.0, 1.0)
-		_motion_blur_rect.visible = (total_blur > 0.01)
-		if _motion_blur_rect.visible:
+		var total_blur := 0.0
+		var nit_f := 0.0
+		if _motion_blur_enabled:
+			var spd_factor := clampf((vehicle.speed_kmh - 68.0) / 135.0, 0.0, 0.85)
+			nit_f = 1.0 if vehicle.is_nitro_active else 0.0
+			total_blur = clampf(spd_factor + nit_f * 0.55, 0.0, 1.0)
+
+		var show_post := (total_blur > 0.01) or (_post_fx_strength > 0.01)
+		_motion_blur_rect.visible = show_post
+		if show_post:
 			_motion_blur_mat.set_shader_parameter("blur_strength", total_blur)
 			_motion_blur_mat.set_shader_parameter("nitro_intensity", nit_f)
+			_motion_blur_mat.set_shader_parameter("post_fx_strength", _post_fx_strength)
+
+			# Project live 3D sun direction into screen UV for volumetric sunlight shafts (God Rays)
+			var sun_vis := 0.0
+			if sun_light != null and chase_camera != null and not bool(level_data.get("is_night", false)):
+				var sun_dir := sun_light.global_transform.basis.z.normalized()
+				var cam_fwd := -chase_camera.global_transform.basis.z.normalized()
+				var align := cam_fwd.dot(sun_dir)
+				if align > 0.15 and sun_dir.y > -0.05:
+					var vp_size := get_viewport().get_visible_rect().size
+					if vp_size.x > 1.0 and vp_size.y > 1.0:
+						var sun_world := chase_camera.global_position + sun_dir * 600.0
+						var sp := chase_camera.unproject_position(sun_world)
+						var suv := Vector2(sp.x / vp_size.x, sp.y / vp_size.y)
+						_motion_blur_mat.set_shader_parameter("sun_screen_uv", suv)
+						var weather_atten := 0.30 if active_weather in ["rain", "storm"] else 1.0
+						sun_vis = clampf((align - 0.15) / 0.55, 0.0, 1.0) * weather_atten
+						_motion_blur_mat.set_shader_parameter("sun_tint", sun_light.light_color)
+			_motion_blur_mat.set_shader_parameter("sun_visible", sun_vis)
 
 	# Smart Real-Time Auto-60FPS Adaptive Scaler (active only when Graphics Quality == "auto")
 	if GameState == null or String(GameState.settings.get("graphics_quality", "high")) != "auto":
